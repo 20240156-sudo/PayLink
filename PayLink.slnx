@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PayLink.API/PayLink.API.csproj" />
+  <Project Path="PayLink.Tests/PayLink.Tests.csproj" />
+</Solution>

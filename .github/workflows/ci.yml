@@ -1,0 +1,37 @@
+name: PayLink CI
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "phase-1"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-and-test:
+    name: Build, Lint and Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore Dependencies
+        run: dotnet restore PayLink.slnx
+
+      - name: Lint
+        run: dotnet format PayLink.slnx --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build PayLink.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test PayLink.slnx --configuration Release --no-build
