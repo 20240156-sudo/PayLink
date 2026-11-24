@@ -1,0 +1,516 @@
+@startuml PayLink_Domain_Class_Diagram
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide circle
+
+' ================= ACCOUNTS & WALLET =================
+package "Accounts & Wallet" {
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+  enum AccountStatus {
+    ACTIVE
+    BLOCKED
+    TEMPORARILY_BLOCKED
+  }
+  enum StaffRole {
+    ADMIN
+    SUPPORT
+  }
+  enum WalletOwnerType {
+    CUSTOMER
+    AGENT
+    PLATFORM
+  }
+  enum BalanceBucket {
+    AVAILABLE
+    HELD
+  }
+  enum EntryDirection {
+    CREDIT
+    DEBIT
+  }
+  enum LedgerEntryType {
+    TOP_UP
+    HOLD
+    HOLD_RELEASE
+    FINAL_CHARGE
+    FEE_INCOME
+    AGENT_COMMISSION
+    REFUND
+    COMMISSION_REVERSAL
+    COMPENSATING
+  }
+
+  class Customer {
+    -id : UUID
+    -name : String
+    -phoneNumber : String
+    -verificationLevel : VerificationLevel
+    -passwordHash : String
+    -status : AccountStatus
+    -blockedUntil : DateTime?
+    -createdAt : DateTime
+    +upgradeToVerified()
+    +blockTemporarily(until : DateTime)
+    +unblock()
+    +getDailyLimit() : Decimal
+  }
+
+  class Agent {
+    -id : UUID
+    -name : String
+    -terminalCode : String
+    -phoneNumber : String
+    -passwordHash : String
+    -isActive : Boolean
+    -status : AccountStatus
+    -blockedUntil : DateTime?
+  }
+
+  class StaffUser {
+    -id : UUID
+    -name : String
+    -phoneNumber : String
+    -passwordHash : String
+    -role : StaffRole
+    -isActive : Boolean
+    +upgradeCustomer(customer : Customer, reason : String)
+    +blockCustomer(customer : Customer, until : DateTime?, reason : String)
+    +unblockCustomer(customer : Customer, reason : String)
+    +approveRefund(refund : Refund, reason : String)
+    +rejectRefund(refund : Refund, reason : String)
+    +addBiller(biller : Biller)
+    +editBiller(biller : Biller)
+    +disableBiller(biller : Biller)
+    +updateConfig(key : String, value : String)
+    +registerAgent(agent : Agent)
+    +deactivateAgent(agent : Agent, reason : String)
+    +createPromotion(promotion : Promotion)
+  }
+
+  class Wallet {
+    -id : UUID
+    -ownerId : UUID?
+    -ownerType : WalletOwnerType
+    -currency : String
+    +getAvailableBalance() : Decimal
+    +getHeldBalance() : Decimal
+    +topUp(amount : Decimal, method : String, agentId : UUID?)
+    +holdFunds(amount : Decimal, paymentRef : String)
+    +releaseHold(amount : Decimal, paymentRef : String)
+    +settleHold(amount : Decimal, paymentRef : String)
+    +creditCommission(amount : Decimal, paymentRef : String, agentId : UUID)
+  }
+
+  class LedgerEntry {
+    -id : UUID
+    -walletId : UUID
+    -entryType : LedgerEntryType
+    -bucket : BalanceBucket
+    -direction : EntryDirection
+    -amount : Decimal
+    -paymentReference : String?
+    -agentId : UUID?
+    -reversesEntryId : UUID?
+    -createdAt : DateTime
+  }
+}
+
+note right of Wallet
+  ownerType = PLATFORM is PayLink's own wallet (ownerId is null).
+  One platform wallet is created at startup.
+  It receives FEE_INCOME entries.
+  Amount is always positive; direction gives the sign.
+end note
+
+' ================= BILLER CATALOG =================
+package "Biller Catalog" {
+  enum BillerProtocolType {
+    REST
+    SOAP
+    ASYNC_REST
+    BATCH_CSV
+  }
+  enum ServiceCategory {
+    ELECTRICITY
+    WATER
+    MOBILE_TOPUP
+    INTERNET
+  }
+
+  class Biller {
+    -id : UUID
+    -name : String
+    -protocolType : BillerProtocolType
+    -isActive : Boolean
+  }
+
+  class BillerService {
+    -id : UUID
+    -billerId : UUID
+    -name : String
+    -category : ServiceCategory
+    -supportsInquiry : Boolean
+    -requiredFields : List<String>
+    -isActive : Boolean
+    -minAmount : Decimal
+    -maxAmount : Decimal
+  }
+}
+
+' ================= FEES =================
+package "Fees & Commissions" {
+  class FeeRule {
+    -id : UUID
+    -billerId : UUID?
+    -ruleType : String
+    -fixedAmount : Decimal?
+    -percentageRate : Decimal?
+    -minFee : Decimal?
+    -tierThreshold : Decimal?
+    -lowerTierFee : Decimal?
+    -higherTierFee : Decimal?
+    +calculateFee(billAmount : Decimal, atTime : DateTime) : Decimal
+  }
+
+  class Promotion {
+    -id : UUID
+    -billerId : UUID
+    -startDate : Date
+    -endDate : Date
+    -createdById : UUID
+    +isActiveOn(date : Date) : Boolean
+    +overlaps(other : Promotion) : Boolean
+  }
+
+  enum AdjustmentStatus {
+    OPEN
+    RECOVERED
+  }
+
+  class CommissionAdjustment {
+    -id : UUID
+    -agentId : UUID
+    -refundId : UUID
+    -paymentId : UUID
+    -amount : Decimal
+    -outstandingAmount : Decimal
+    -status : AdjustmentStatus
+    -createdAt : DateTime
+    +recover(amount : Decimal)
+  }
+}
+
+' ================= PAYMENT PROCESSING =================
+package "Payment Processing" {
+  enum PaymentState {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    COMPLETED
+    FAILED
+    UNKNOWN
+    REJECTED
+    REFUNDED
+  }
+  enum RefundStatus {
+    PENDING
+    APPROVED
+    REJECTED
+    COMPLETED
+  }
+
+  class Payment {
+    -id : UUID
+    -reference : String
+    -idempotencyKey : String
+    -requestHash : String
+    -subscriberIdentifier : String
+    -billerReference : String?
+    -customerId : UUID
+    -walletId : UUID
+    -billerId : UUID
+    -serviceId : UUID
+    -agentId : UUID?
+    -billAmount : Decimal
+    -feeAmount : Decimal
+    -totalAmount : Decimal
+    -state : PaymentState
+    -retryCount : Integer
+    -nextRetryAt : DateTime?
+    -callbackDeadline : DateTime?
+    -createdAt : DateTime
+    -updatedAt : DateTime
+    +transitionTo(nextState : PaymentState, reason : String, changedAt : DateTime)
+    +scheduleRetry(nextRetryAt : DateTime)
+  }
+
+  class PaymentStatusHistory {
+    -id : UUID
+    -paymentId : UUID
+    -fromState : PaymentState?
+    -toState : PaymentState
+    -reason : String?
+    -changedAt : DateTime
+  }
+
+  class Refund {
+    -id : UUID
+    -paymentId : UUID
+    -requestedById : UUID
+    -reviewedById : UUID?
+    -amount : Decimal
+    -reason : String
+    -status : RefundStatus
+    -createdAt : DateTime
+    -resolvedAt : DateTime?
+    +approve(reviewerId : UUID, reason : String)
+    +reject(reviewerId : UUID, reason : String)
+    +markCompleted()
+  }
+}
+
+note right of Payment
+  requestHash: same key + different request = rejected (FR-10).
+  Illegal transition attempts are not saved in history;
+  they are written to AuditLog as ILLEGAL_TRANSITION (FR-11).
+end note
+
+' ================= FRAUD CHECKS =================
+package "Fraud Checks" {
+  interface FraudRule {
+    +setNext(next : FraudRule)
+    +check(payment : Payment) : FraudResult
+  }
+  class DailyLimitRule {
+    +check(payment : Payment) : FraudResult
+  }
+  class VelocityRule {
+    +check(payment : Payment) : FraudResult
+  }
+  class BlockedAccountRule {
+    +check(payment : Payment) : FraudResult
+  }
+  class FraudResult {
+    -passed : Boolean
+    -ruleName : String?
+    -reason : String?
+  }
+  class FraudChecker {
+    +evaluate(payment : Payment) : FraudResult
+  }
+}
+
+' ================= BILLER INTEGRATION =================
+package "Biller Integration" {
+  enum BillerResultStatus {
+    CONFIRMED
+    ACCEPTED
+    REFUSED
+    TIMEOUT
+  }
+  enum CallbackOutcome {
+    PROCESSED
+    DUPLICATE
+    CONFLICT
+    REJECTED
+  }
+
+  interface BillerAdapter {
+    +inquire(service : BillerService, subscriberIdentifier : String) : Decimal
+    +pay(payment : Payment) : BillerResult
+    +checkStatus(billerReference : String) : BillerResult
+  }
+  class ElectroCoAdapter {
+    +inquire(service : BillerService, subscriberIdentifier : String) : Decimal
+    +pay(payment : Payment) : BillerResult
+    +checkStatus(billerReference : String) : BillerResult
+  }
+  class AquaCoAdapter {
+    +inquire(service : BillerService, subscriberIdentifier : String) : Decimal
+    +pay(payment : Payment) : BillerResult
+    +checkStatus(billerReference : String) : BillerResult
+  }
+  class TopUpNetAdapter {
+    +inquire(service : BillerService, subscriberIdentifier : String) : Decimal
+    +pay(payment : Payment) : BillerResult
+    +checkStatus(billerReference : String) : BillerResult
+    +handleCallback(billerReference : String, result : String) : CallbackOutcome
+  }
+  class BillerResult {
+    -status : BillerResultStatus
+    -billerReference : String?
+    -errorCode : String?
+    -reason : String?
+  }
+  class BillerCallbackLog {
+    -id : UUID
+    -paymentId : UUID?
+    -billerReference : String
+    -payloadRef : String
+    -outcome : CallbackOutcome
+    -receivedAt : DateTime
+  }
+}
+
+' ================= NOTIFICATIONS =================
+package "Notifications" {
+  enum NotificationChannel {
+    SMS
+    PUSH
+  }
+  enum NotificationStatus {
+    PENDING
+    SENT
+    FAILED
+    UNDELIVERED
+  }
+
+  class Notification {
+    -id : UUID
+    -paymentId : UUID?
+    -customerId : UUID
+    -channel : NotificationChannel
+    -recipient : String
+    -template : String
+    -status : NotificationStatus
+    -retryCount : Integer
+    -createdAt : DateTime
+    +markSent()
+    +recordFailure()
+  }
+}
+
+' ================= RECONCILIATION =================
+package "Reconciliation" {
+  enum SettlementRecordStatus {
+    MATCHED
+    UNMATCHED
+  }
+  enum DifferenceType {
+    STATUS_MISMATCH
+    AMOUNT_MISMATCH
+    MISSING_IN_PAYLINK
+    MISSING_IN_SETTLEMENT
+  }
+  enum ReconciliationStatus {
+    OPEN
+    RESOLVED
+  }
+
+  class SettlementFile {
+    -id : UUID
+    -billerId : UUID
+    -settlementDate : Date
+    -fileReference : String
+    -totalAmount : Decimal
+    -createdAt : DateTime
+  }
+  class SettlementRecord {
+    -id : UUID
+    -settlementFileId : UUID
+    -billerReference : String
+    -paymentReference : String?
+    -amount : Decimal
+    -status : SettlementRecordStatus
+  }
+  class ReconciliationDifference {
+    -id : UUID
+    -settlementFileId : UUID
+    -paymentId : UUID?
+    -differenceType : DifferenceType
+    -expectedAmount : Decimal?
+    -actualAmount : Decimal?
+    -status : ReconciliationStatus
+    -notes : String?
+    +resolve(notes : String)
+  }
+}
+
+' ================= AUDIT & CONFIG =================
+package "Audit & Configuration" {
+  enum AuditActorType {
+    STAFF
+    CUSTOMER
+    AGENT
+    SYSTEM
+  }
+
+  class AuditLog {
+    -id : UUID
+    -actorType : AuditActorType
+    -actorId : UUID?
+    -action : String
+    -entityType : String
+    -entityId : UUID
+    -reason : String?
+    -occurredAt : DateTime
+  }
+
+  class SystemConfig {
+    -configKey : String
+    -configValue : String
+    -description : String?
+    -updatedById : UUID?
+    -updatedAt : DateTime
+  }
+}
+
+note right of SystemConfig
+  Holds limits, fees, promo dates, timeouts,
+  retry delays and velocity rule values (FR-24).
+end note
+
+' ================= RELATIONSHIPS =================
+Customer "1" -- "1" Wallet : owns
+Agent "1" -- "1" Wallet : owns
+Wallet "1" -- "0..*" LedgerEntry : records
+Payment "1" -- "0..*" LedgerEntry : generates
+Wallet "1" -- "0..*" Payment : funds
+Agent "0..1" -- "0..*" Payment : initiates on behalf
+Customer "1" -- "0..*" Payment : makes
+
+Biller "1" -- "1..*" BillerService : offers
+Biller "1" -- "0..*" FeeRule : has
+Biller "1" -- "0..*" Promotion : has
+Biller "1" -- "0..*" Payment : receives
+BillerService "1" -- "0..*" Payment : for service
+
+Payment "1" -- "0..*" PaymentStatusHistory : tracks
+Payment "1" -- "0..*" Refund : has
+StaffUser "0..*" -- "0..*" Refund : reviews
+Agent "1" -- "0..*" CommissionAdjustment : owes
+Refund "1" -- "0..1" CommissionAdjustment : triggers
+StaffUser "0..*" -- "0..*" SystemConfig : updates
+
+Biller "1" -- "1" BillerAdapter : uses
+BillerAdapter <|.. ElectroCoAdapter
+BillerAdapter <|.. AquaCoAdapter
+BillerAdapter <|.. TopUpNetAdapter
+BillerAdapter ..> BillerResult : returns
+TopUpNetAdapter ..> BillerCallbackLog : records
+Payment "0..1" -- "0..*" BillerCallbackLog : receives callbacks
+
+FraudRule <|.. DailyLimitRule
+FraudRule <|.. VelocityRule
+FraudRule <|.. BlockedAccountRule
+FraudRule "0..1" o-- "0..1" FraudRule : next
+FraudChecker "1" o-- "1..*" FraudRule : chain
+FraudChecker ..> Payment : checks
+FraudRule ..> FraudResult : returns
+
+Payment "1" -- "0..*" Notification : emits
+Customer "1" -- "0..*" Notification : receives
+
+Biller "1" -- "0..*" SettlementFile : settles
+SettlementFile "1" -- "1..*" SettlementRecord : contains
+SettlementFile "1" -- "0..*" ReconciliationDifference : flags
+Payment "0..1" -- "0..*" ReconciliationDifference : compared in
+
+LedgerEntry ..> AuditLog : audited in
+StaffUser ..> AuditLog : actions logged
+Payment ..> AuditLog : illegal attempts logged
+
+@enduml
