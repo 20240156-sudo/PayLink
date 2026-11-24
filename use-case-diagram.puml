@@ -1,0 +1,61 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "Admin" as Admin
+actor "Support Employee" as Support
+actor "External Biller\n(ElectroCo, AquaCo, TopUpNet, NetCo)" as Biller
+actor "Notification Provider\n(SMS / Email / Push)" as NotifProv
+
+rectangle "PayLink System" {
+  usecase "UC1: Register & Manage\nVerification Level" as UC1
+  usecase "UC2: View Wallet Balance &\nTransaction History" as UC2
+  usecase "UC3: Top Up Wallet" as UC3
+  usecase "UC4: Browse Billers &\nRequired Fields" as UC4
+  usecase "UC5: Run Bill Inquiry\n(Amount, Fee, Total)" as UC5
+  usecase "UC6: Pay Bill from Wallet" as UC6
+  usecase "UC7: Pay Bill on Behalf\nof Customer" as UC7
+  usecase "UC8: Handle Async Callback &\nTimeout Retries" as UC8
+  usecase "UC9: Send Notifications &\nRetry Failures" as UC9
+  usecase "UC10: Manage Billers, Services,\nFees & Limits" as UC10
+  usecase "UC11: Search Payment History &\nBlock/Unblock Account" as UC11
+  usecase "UC12: Request & Approve Refund\nof Completed Payment" as UC12
+  usecase "UC13: Run Daily Settlement\nReconciliation" as UC13
+  usecase "UC14: View Daily Admin Totals" as UC14
+  usecase "UC15: View Audit Log" as UC15
+}
+
+' Customer interactions
+Customer --> UC1
+Customer --> UC2
+Customer --> UC3
+Customer --> UC4
+Customer --> UC5
+Customer --> UC6
+Customer --> UC12
+
+' Agent interactions
+Agent --> UC7
+Agent --> UC2
+
+' Admin interactions
+Admin --> UC10
+Admin --> UC14
+Admin --> UC15
+
+' Support interactions
+Support --> UC11
+Support --> UC12
+Support --> UC13
+Support --> UC15
+
+' External system interactions
+UC5 <--> Biller
+UC6 <--> Biller
+UC8 <--> Biller
+UC13 <--> Biller
+UC9 --> NotifProv
+
+@enduml
