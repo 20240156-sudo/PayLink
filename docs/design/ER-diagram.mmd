@@ -1,0 +1,263 @@
+erDiagram
+    %% Solid line (--) = identifying relationship (weak entity). Dashed (..) = non-identifying.
+
+    customer {
+        uuid id PK
+        string name
+        string phone_number UK
+        string password_hash
+        string verification_level "BASIC or VERIFIED"
+        string status "ACTIVE, BLOCKED or TEMPORARILY_BLOCKED"
+        datetime blocked_until "nullable"
+        datetime created_at
+    }
+
+    agent {
+        uuid id PK
+        string name
+        string terminal_code UK
+        string phone_number UK
+        string password_hash
+        boolean is_active
+        string status "ACTIVE, BLOCKED or TEMPORARILY_BLOCKED"
+        datetime blocked_until "nullable"
+    }
+
+    staff_user {
+        uuid id PK
+        string name
+        string phone_number UK
+        string password_hash
+        string role "ADMIN or SUPPORT"
+        boolean is_active
+    }
+
+    wallet {
+        uuid id PK
+        uuid customer_id FK, UK "nullable,owner id maps to it"
+        uuid agent_id FK, UK "nullable,owner id maps to it"
+        string owner_type "CUSTOMER, AGENT or PLATFORM"
+        string currency
+    }
+
+    ledger_entry {
+        uuid id PK
+        uuid wallet_id FK
+        string payment_reference FK "nullable, payment.reference"
+        uuid agent_id FK "nullable"
+        uuid reverses_entry_id FK "nullable, self reference"
+        string entry_type
+        string bucket "AVAILABLE or HELD"
+        string direction "CREDIT or DEBIT"
+        decimal amount "always positive"
+        datetime created_at
+    }
+
+    biller {
+        uuid id PK
+        string name
+        string protocol_type "REST, SOAP, ASYNC_REST or BATCH_CSV"
+        boolean is_active
+    }
+
+    biller_service {
+        uuid id PK
+        uuid biller_id FK
+        string name
+        string category "ELECTRICITY, WATER, MOBILE_TOPUP or INTERNET"
+        boolean supports_inquiry
+        boolean is_active
+        decimal min_amount
+        decimal max_amount
+    }
+
+    service_required_field {
+        uuid service_id PK, FK
+        string field_name PK
+        int display_order
+    }
+
+    fee_rule {
+        uuid id PK
+        uuid biller_id FK "nullable"
+        string rule_type
+        decimal fixed_amount "nullable"
+        decimal percentage_rate "nullable"
+        decimal min_fee "nullable"
+        decimal tier_threshold "nullable"
+        decimal lower_tier_fee "nullable"
+        decimal higher_tier_fee "nullable"
+    }
+
+    promotion {
+        uuid id PK
+        uuid biller_id FK
+        date start_date
+        date end_date
+        uuid created_by_id FK
+    }
+
+    payment {
+        uuid id PK
+        string reference UK
+        string idempotency_key UK "unique per customer"
+        string request_hash
+        string subscriber_identifier
+        string biller_reference "nullable"
+        uuid customer_id FK
+        uuid wallet_id FK
+        uuid biller_id FK
+        uuid service_id FK
+        uuid agent_id FK "nullable"
+        decimal bill_amount
+        decimal fee_amount
+        decimal total_amount
+        string state
+        int retry_count
+        datetime next_retry_at "nullable"
+        datetime callback_deadline "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    payment_status_history {
+        uuid id PK
+        uuid payment_id FK
+        string from_state "nullable"
+        string to_state
+        string reason "nullable"
+        datetime changed_at
+    }
+
+    refund {
+        uuid id PK
+        uuid payment_id FK
+        uuid requested_by_id FK
+        uuid reviewed_by_id FK "nullable"
+        decimal amount
+        string reason
+        string status
+        datetime created_at
+        datetime resolved_at "nullable"
+    }
+
+    commission_adjustment {
+        uuid id PK
+        uuid agent_id FK
+        uuid refund_id FK, UK
+        uuid payment_id FK
+        decimal amount
+        decimal outstanding_amount
+        string status "OPEN or RECOVERED"
+        datetime created_at
+    }
+
+    notification {
+        uuid id PK
+        uuid payment_id FK "nullable"
+        uuid customer_id FK
+        string channel "SMS or PUSH"
+        string recipient
+        string template
+        string status "PENDING, SENT, FAILED or UNDELIVERED"
+        int retry_count
+        datetime created_at
+    }
+
+    biller_callback_log {
+        uuid id PK
+        uuid payment_id FK "nullable"
+        string biller_reference
+        string payload_ref
+        string outcome "PROCESSED, DUPLICATE, CONFLICT or REJECTED"
+        datetime received_at
+    }
+
+    audit_log {
+        uuid id PK
+        string actor_type "STAFF, CUSTOMER, AGENT or SYSTEM"
+        uuid actor_id "no FK, points to many tables"
+        string action
+        string entity_type
+        uuid entity_id "no FK, points to many tables"
+        string reason "nullable"
+        datetime occurred_at
+    }
+
+    system_config {
+        string config_key PK
+        string config_value
+        string description "nullable"
+        uuid updated_by_id FK "nullable"
+        datetime updated_at
+    }
+
+    settlement_file {
+        uuid id PK
+        uuid biller_id FK
+        date settlement_date
+        string file_reference
+        decimal total_amount
+        datetime created_at
+    }
+
+    settlement_record {
+        uuid id PK
+        uuid settlement_file_id FK
+        string biller_reference
+        string payment_reference "nullable, no FK"
+        decimal amount
+        string status "MATCHED or UNMATCHED"
+    }
+
+    reconciliation_difference {
+        uuid id PK
+        uuid settlement_file_id FK
+        uuid payment_id FK "nullable"
+        string difference_type
+        decimal expected_amount "nullable"
+        decimal actual_amount "nullable"
+        string status "OPEN or RESOLVED"
+        string notes "nullable"
+    }
+
+    %% Accounts and wallet
+    customer ||..o| wallet : owns
+    agent ||..o| wallet : owns
+    wallet ||..o{ ledger_entry : records
+    payment |o..o{ ledger_entry : generates
+    agent |o..o{ ledger_entry : "involved in"
+    ledger_entry |o..o| ledger_entry : reverses
+
+    %% Catalog and fees
+    biller ||..|{ biller_service : offers
+    biller_service ||--|{ service_required_field : requires
+    biller |o..o{ fee_rule : has
+    biller ||..o{ promotion : has
+    staff_user ||..o{ promotion : creates
+
+    %% Payments
+    customer ||..o{ payment : makes
+    wallet ||..o{ payment : funds
+    agent |o..o{ payment : initiates
+    biller ||..o{ payment : receives
+    biller_service ||..o{ payment : "for service"
+    payment ||..o{ payment_status_history : tracks
+    payment ||..o{ refund : has
+    customer ||..o{ refund : requests
+    staff_user |o..o{ refund : reviews
+    agent ||..o{ commission_adjustment : owes
+    refund ||..o| commission_adjustment : triggers
+    payment ||..o{ commission_adjustment : concerns
+
+    %% Notifications and callbacks
+    payment |o..o{ notification : emits
+    customer ||..o{ notification : receives
+    payment |o..o{ biller_callback_log : receives
+
+    %% Reconciliation and config
+    biller ||..o{ settlement_file : settles
+    settlement_file ||..|{ settlement_record : contains
+    settlement_file ||..o{ reconciliation_difference : flags
+    payment |o..o{ reconciliation_difference : "compared in"
+    staff_user |o..o{ system_config : updates
