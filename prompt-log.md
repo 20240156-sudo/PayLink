@@ -2,7 +2,7 @@
 
 | Date | Author | Stage | Tool and Model | Prompt | Summary of Answer | Verdict and Why |
 |---|---|---|---|---|---|---|
-| 2026-11-24 | Shrouk Hany | Requirements Analysis | ChatGPT – GPT-6 | Initial prompt requesting assistance with the requirements analysis. | Initial AI answer. | **Fixed** – The answer included unrelated functional requirements, redundant information, and unnecessary details. |
+| 2026-11-24 | Shrouk Hany | Requirements Analysis | ChatGPT – GPT-6 | Initial prompt requesting assistance with the requirements analysis from FR 16 to FR 28. | Initial AI answer. | **Fixed** – The answer included unrelated functional requirements, redundant information, and unnecessary details. |
 | 2026-11-24 | Shrouk Hany | Requirements Analysis | ChatGPT – GPT-6 | Improved prompt with clearer instructions and scope. | Improved AI answer based on the revised prompt. | **Accepted** – The answer was reviewed and accepted after checking its relevance and accuracy. |
 | 2026-11-24 | Aseel Mohammed | Requirements Analysis | Claude AI | I'm working on an Advanced Software Engineering university assignment, and I'm responsible for Requirement P1. My part includes four sections: | | |
 | 2026-11-24 | Aseel Mohammed | Requirements Analysis | Claude AI | Refine the previous answer by removing unrelated requirements and redundant information and keeping the content focused on my assigned P1 sections. | Revised the ambiguity list, clarified questions and proposed decisions, distinguished assumptions from confirmed requirements, and limited the content to FR-1–FR-16. | **Accepted** – The revised answer followed my assigned scope, removed unrelated content and redundancies, and remained consistent with the project brief. |
