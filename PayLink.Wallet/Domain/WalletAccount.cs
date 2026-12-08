@@ -2,12 +2,15 @@ namespace PayLink.Wallet.Domain;
 
 public class WalletAccount
 {
-    public decimal Available { get; private set; }
-    public decimal Held { get; private set; }
+    private readonly List<LedgerEntry> _entries = new();
+
+    public IReadOnlyList<LedgerEntry> Entries => _entries;
+    public decimal Available => Balance(BalanceBucket.Available);
+    public decimal Held => Balance(BalanceBucket.Held);
 
     public void TopUp(decimal amount, string operationId)
     {
-        Available += amount;
+        Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
     }
 
     public void Hold(decimal amount, string operationId)
@@ -15,7 +18,16 @@ public class WalletAccount
         if (amount > Available)
             throw new InsufficientFundsException();
 
-        Available -= amount;
-        Held += amount;
+        Add(LedgerEntryType.Hold, BalanceBucket.Available, EntryDirection.Debit, amount, operationId);
+        Add(LedgerEntryType.Hold, BalanceBucket.Held, EntryDirection.Credit, amount, operationId);
     }
+
+    private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction, decimal amount, string operationId)
+    {
+        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow));
+    }
+
+    private decimal Balance(BalanceBucket bucket) =>
+        _entries.Where(e => e.Bucket == bucket)
+                .Sum(e => e.Direction == EntryDirection.Credit ? e.Amount : -e.Amount);
 }
