@@ -112,30 +112,30 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
         return Task.CompletedTask;
     }
 
-public Task AbandonAsync(
-    string key,
-    string requestHash,
-    CancellationToken cancellationToken = default)
-{
-    cancellationToken.ThrowIfCancellationRequested();
-
-    if (_records.TryGetValue(key, out var existingRecord) &&
-        !existingRecord.IsCompleted &&
-        string.Equals(
-            existingRecord.RequestHash,
-            requestHash,
-            StringComparison.Ordinal))
+    public Task AbandonAsync(
+        string key,
+        string requestHash,
+        CancellationToken cancellationToken = default)
     {
-        var collection =
-            (ICollection<KeyValuePair<string, IdempotencyRecord>>)_records;
+        cancellationToken.ThrowIfCancellationRequested();
 
-        collection.Remove(
-            new KeyValuePair<string, IdempotencyRecord>(
-                key,
-                existingRecord));
+        if (_records.TryGetValue(key, out var existingRecord) &&
+            !existingRecord.IsCompleted &&
+            string.Equals(
+                existingRecord.RequestHash,
+                requestHash,
+                StringComparison.Ordinal))
+        {
+            var collection =
+                (ICollection<KeyValuePair<string, IdempotencyRecord>>)_records;
+
+            collection.Remove(
+                new KeyValuePair<string, IdempotencyRecord>(
+                    key,
+                    existingRecord));
+        }
+
+        return Task.CompletedTask;
     }
-
-    return Task.CompletedTask;
-}
 
 }
