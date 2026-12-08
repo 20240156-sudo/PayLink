@@ -34,5 +34,23 @@ public class WalletAccount
         _entries.Where(e => e.Bucket == bucket)
                 .Sum(e => e.Direction == EntryDirection.Credit ? e.Amount : -e.Amount);
 
-    public bool Release(string holdOperationId) => throw new NotImplementedException();            
+    public bool Release(string holdOperationId)
+    {
+        var alreadyReleased = _entries.Any(e =>
+            e.EntryType == LedgerEntryType.HoldRelease && e.OperationId == holdOperationId);
+        if (alreadyReleased)
+            return false;
+
+        var heldAmount = _entries
+            .Where(e => e.EntryType == LedgerEntryType.Hold
+                        && e.Bucket == BalanceBucket.Held
+                        && e.OperationId == holdOperationId)
+            .Sum(e => e.Amount);
+        if (heldAmount == 0m)
+            return false;
+
+        Add(LedgerEntryType.HoldRelease, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId);
+        Add(LedgerEntryType.HoldRelease, BalanceBucket.Available, EntryDirection.Credit, heldAmount, holdOperationId);
+        return true;
+    }         
 }
