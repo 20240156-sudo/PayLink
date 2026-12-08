@@ -33,4 +33,6 @@ public class WalletAccount
     private decimal Balance(BalanceBucket bucket) =>
         _entries.Where(e => e.Bucket == bucket)
                 .Sum(e => e.Direction == EntryDirection.Credit ? e.Amount : -e.Amount);
+
+    public bool Release(string holdOperationId) => throw new NotImplementedException();            
 }
