@@ -15,6 +15,9 @@ public class WalletAccount
 
     public void Hold(decimal amount, string operationId)
     {
+        if (_entries.Any(e => e.EntryType == LedgerEntryType.Hold && e.OperationId == operationId))
+            return; // already processed: same operationId, no second hold
+
         if (amount > Available)
             throw new InsufficientFundsException();
 
