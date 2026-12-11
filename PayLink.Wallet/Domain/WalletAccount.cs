@@ -74,8 +74,9 @@ public class WalletAccount
                 .Sum(e => e.Amount);
 
 
+    public decimal CreditCommission(decimal feeAmount, decimal rate, string operationId)
+        => throw new NotImplementedException();
 
 
-                
                 
 }             
