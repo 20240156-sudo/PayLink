@@ -88,7 +88,9 @@ public class WalletAccount
         Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Credit, commission, operationId);
         return commission;
     }
-
+    
+    private bool HasEntry(LedgerEntryType type, string operationId) =>
+       _entries.Any(e => e.EntryType == type && e.OperationId == operationId);
 
                 
 }             
