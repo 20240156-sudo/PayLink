@@ -36,24 +36,46 @@ public class WalletAccount
 
     public bool Release(string holdOperationId)
     {
-        var alreadyReleased = _entries.Any(e =>
-            e.EntryType == LedgerEntryType.HoldRelease && e.OperationId == holdOperationId);
-        if (alreadyReleased)
+        if (IsHoldClosed(holdOperationId))
             return false;
 
-        var heldAmount = _entries
-            .Where(e => e.EntryType == LedgerEntryType.Hold
-                        && e.Bucket == BalanceBucket.Held
-                        && e.OperationId == holdOperationId)
-            .Sum(e => e.Amount);
+        var heldAmount = HeldAmount(holdOperationId);
         if (heldAmount == 0m)
             return false;
 
         Add(LedgerEntryType.HoldRelease, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId);
         Add(LedgerEntryType.HoldRelease, BalanceBucket.Available, EntryDirection.Credit, heldAmount, holdOperationId);
         return true;
-    }         
+    }
 
 
-        public bool Settle(string holdOperationId) => throw new NotImplementedException();
-}
+    public bool Settle(string holdOperationId)
+    {
+        if (IsHoldClosed(holdOperationId))
+            return false;
+
+        var heldAmount = HeldAmount(holdOperationId);
+        if (heldAmount == 0m)
+            return false;
+
+        Add(LedgerEntryType.FinalCharge, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId);
+        return true;
+    }
+
+
+    private bool IsHoldClosed(string holdOperationId) =>
+        _entries.Any(e => e.OperationId == holdOperationId
+            && (e.EntryType == LedgerEntryType.HoldRelease || e.EntryType == LedgerEntryType.FinalCharge));
+
+    private decimal HeldAmount(string holdOperationId) =>
+        _entries.Where(e => e.EntryType == LedgerEntryType.Hold
+                            && e.Bucket == BalanceBucket.Held
+                            && e.OperationId == holdOperationId)
+                .Sum(e => e.Amount);
+
+
+
+
+                
+                
+}             
