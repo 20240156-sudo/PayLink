@@ -55,6 +55,63 @@ public class WalletHoldTests
         Assert.Equal(100m, wallet.Available);
         Assert.Equal(0m, wallet.Held);
     }
+
+        [Fact]
+    public void Settle_ConvertsHeldMoneyToFinalCharge()
+    {
+        var wallet = new WalletAccount();
+        wallet.TopUp(100m, "top-1");
+        wallet.Hold(40m, "pay-1");
+
+        var settled = wallet.Settle("pay-1");
+
+        Assert.True(settled);
+        Assert.Equal(60m, wallet.Available);
+        Assert.Equal(0m, wallet.Held);
+    }
+
+    [Fact]
+    public void Settle_Twice_SettlesOnlyOnce()
+    {
+        var wallet = new WalletAccount();
+        wallet.TopUp(100m, "top-1");
+        wallet.Hold(40m, "pay-1");
+
+        wallet.Settle("pay-1");
+        var second = wallet.Settle("pay-1");
+
+        Assert.False(second);
+        Assert.Equal(60m, wallet.Available);
+        Assert.Equal(0m, wallet.Held);
+    }
+
+    [Fact]
+    public void Release_AfterSettle_DoesNothing()
+    {
+        var wallet = new WalletAccount();
+        wallet.TopUp(100m, "top-1");
+        wallet.Hold(40m, "pay-1");
+        wallet.Settle("pay-1");
+
+        var released = wallet.Release("pay-1");
+
+        Assert.False(released);
+        Assert.Equal(60m, wallet.Available);
+    }
+
+    [Fact]
+    public void Settle_AfterRelease_DoesNothing()
+    {
+        var wallet = new WalletAccount();
+        wallet.TopUp(100m, "top-1");
+        wallet.Hold(40m, "pay-1");
+        wallet.Release("pay-1");
+
+        var settled = wallet.Settle("pay-1");
+
+        Assert.False(settled);
+        Assert.Equal(100m, wallet.Available);
+    }
     
 }
 

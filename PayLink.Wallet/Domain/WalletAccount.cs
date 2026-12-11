@@ -53,4 +53,7 @@ public class WalletAccount
         Add(LedgerEntryType.HoldRelease, BalanceBucket.Available, EntryDirection.Credit, heldAmount, holdOperationId);
         return true;
     }         
+
+
+        public bool Settle(string holdOperationId) => throw new NotImplementedException();
 }
