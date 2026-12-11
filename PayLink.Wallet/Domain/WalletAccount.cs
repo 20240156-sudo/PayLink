@@ -75,7 +75,19 @@ public class WalletAccount
 
 
     public decimal CreditCommission(decimal feeAmount, decimal rate, string operationId)
-        => throw new NotImplementedException();
+    {
+        var alreadyCredited = _entries.Any(e =>
+            e.EntryType == LedgerEntryType.AgentCommission && e.OperationId == operationId);
+        if (alreadyCredited)
+            return 0m;
+
+        var commission = Math.Round(feeAmount * rate, 2, MidpointRounding.AwayFromZero);
+        if (commission == 0m)
+            return 0m;
+
+        Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Credit, commission, operationId);
+        return commission;
+    }
 
 
                 
