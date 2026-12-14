@@ -33,5 +33,14 @@ jobs:
       - name: Build
         run: dotnet build PayLink.slnx --configuration Release --no-restore
 
-      - name: Test
-        run: dotnet test PayLink.slnx --configuration Release --no-build
+      
+      - name: Test and Collect Coverage
+        run: dotnet test PayLink.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
+
+      - name: Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: paylink-coverage-report
+          path: PayLink.Tests/TestResults/**/coverage.cobertura.xml
+          if-no-files-found: error
+          retention-days: 7
