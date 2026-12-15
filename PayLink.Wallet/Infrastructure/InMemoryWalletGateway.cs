@@ -7,16 +7,26 @@ public class InMemoryWalletGateway : IWalletPaymentGateway
 {
     private readonly Dictionary<Guid, WalletAccount> _wallets = new();
     private readonly Dictionary<string, Guid> _walletByPayment = new();
+    private readonly Dictionary<Guid, Guid> _walletByCustomer = new();
     private readonly object _lock = new();
 
 
-    public void SeedWallet(Guid walletId, decimal balance)
+    public void SeedWallet(Guid walletId, decimal balance, Guid? customerId = null)
     {
         lock (_lock)
         {
             var wallet = new WalletAccount();
             if (balance > 0m) wallet.TopUp(balance, $"seed-{walletId}");
             _wallets[walletId] = wallet;
+            if (customerId.HasValue) _walletByCustomer[customerId.Value] = walletId;
+        }
+    }
+
+    public Task<Guid?> GetWalletIdAsync(Guid customerId)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_walletByCustomer.TryGetValue(customerId, out var id) ? (Guid?)id : null);
         }
     }
 

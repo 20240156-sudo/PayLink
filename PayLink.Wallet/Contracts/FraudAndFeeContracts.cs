@@ -1,6 +1,6 @@
 namespace PayLink.Wallet.Contracts;
 
-public record FraudCheckRequest(string PaymentReference, Guid CustomerId, Guid? AgentId, decimal BillAmount);
+public record FraudCheckRequest(string PaymentReference, Guid CustomerId, Guid? AgentId, Guid ServiceId, decimal BillAmount);
 public record FraudResult(bool Allowed, string? ReasonCode); // ACCOUNT_BLOCKED, DAILY_LIMIT_EXCEEDED, VELOCITY_BLOCKED
 
 public record FeeRequest(Guid BillerId, Guid ServiceId, decimal BillAmount, DateTime AtTimeUtc);

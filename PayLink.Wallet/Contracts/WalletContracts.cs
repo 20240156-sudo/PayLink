@@ -21,4 +21,5 @@ public interface IWalletPaymentGateway
     Task<ReleaseResult> ReleaseHoldAsync(ReleaseRequest request);
     Task<SettleResult> SettleHoldAsync(SettleRequest request);
     Task<CommissionResult> CreditCommissionAsync(CommissionRequest request);
+    Task<Guid?> GetWalletIdAsync(Guid customerId);
 }
