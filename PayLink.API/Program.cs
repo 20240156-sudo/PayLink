@@ -1,8 +1,13 @@
+using PayLink.API.Billers;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+// Part C: registers all billers, the factory and the retry runner (see PayLink.API/Billers).
+builder.Services.AddBillers(builder.Configuration);
 
 var app = builder.Build();
 
@@ -13,6 +18,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Part C: biller endpoints (TopUpNet callback, biller payment status).
+app.MapBillerEndpoints();
 
 var summaries = new[]
 {
