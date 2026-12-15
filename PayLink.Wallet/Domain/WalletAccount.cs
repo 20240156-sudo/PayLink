@@ -1,7 +1,15 @@
 namespace PayLink.Wallet.Domain;
 
+public enum WalletOwnerType { Customer, Agent, Platform }
 public class WalletAccount
 {
+
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public WalletOwnerType OwnerType { get; init; } = WalletOwnerType.Customer;
+    public Guid? CustomerId { get; init; }
+    public Guid? AgentId { get; init; }
+    public string Currency { get; init; } = "EGP";
+
     private readonly List<LedgerEntry> _entries = new();
 
     public IReadOnlyList<LedgerEntry> Entries => _entries;
@@ -27,7 +35,7 @@ public class WalletAccount
 
     private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction, decimal amount, string operationId)
     {
-        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow));
+        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow) { WalletId = Id} );
     }
 
     private decimal Balance(BalanceBucket bucket) =>
