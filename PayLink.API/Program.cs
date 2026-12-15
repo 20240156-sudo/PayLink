@@ -1,8 +1,13 @@
 
+using PayLink.API.Billers;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Register OpenAPI services
 builder.Services.AddOpenApi();
+
+// Part C: Register billers, factory and retry runner.
+builder.Services.AddBillers(builder.Configuration);
 
 var app = builder.Build();
 
@@ -12,10 +17,12 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// Configure HTTPS redirection
 app.UseHttpsRedirection();
 
-// Health Check Endpoint
+// Part C: Biller endpoints
+app.MapBillerEndpoints();
+
+// Part D: Health Check Endpoint
 app.MapGet("/health", () =>
 {
     return Results.Ok(new
@@ -28,4 +35,5 @@ app.MapGet("/health", () =>
 .WithTags("Health");
 
 app.Run();
+
 public partial class Program { }
