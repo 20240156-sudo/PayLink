@@ -9,6 +9,7 @@ public record FeeResult(decimal Fee, string RuleApplied);
 public interface IPaymentFraudChecker
 {
     Task<FraudResult> EvaluateAsync(FraudCheckRequest request);
+    Task ReleaseReservationAsync(string paymentReference);
 }
 
 public interface IPaymentFeeCalculator
