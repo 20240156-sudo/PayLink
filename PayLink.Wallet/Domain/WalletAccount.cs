@@ -1,9 +1,9 @@
 namespace PayLink.Wallet.Domain;
 
 public enum WalletOwnerType { Customer, Agent, Platform }
+
 public class WalletAccount
 {
-
     public Guid Id { get; init; } = Guid.NewGuid();
     public WalletOwnerType OwnerType { get; init; } = WalletOwnerType.Customer;
     public Guid? CustomerId { get; init; }
@@ -18,13 +18,13 @@ public class WalletAccount
 
     public void TopUp(decimal amount, string operationId)
     {
-        // same operationId + type already recorded → do nothing
+        // same operationId + type already recorded -> do nothing
         if (HasEntry(LedgerEntryType.TopUp, operationId)) return;
 
-        Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
+        Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId, null);
     }
 
-    public void Hold(decimal amount, string operationId)
+    public void Hold(decimal amount, string operationId, string? paymentReference = null)
     {
         if (_entries.Any(e => e.EntryType == LedgerEntryType.Hold && e.OperationId == operationId))
             return; // already processed: same operationId, no second hold
@@ -32,47 +32,65 @@ public class WalletAccount
         if (amount > Available)
             throw new InsufficientFundsException();
 
-        Add(LedgerEntryType.Hold, BalanceBucket.Available, EntryDirection.Debit, amount, operationId);
-        Add(LedgerEntryType.Hold, BalanceBucket.Held, EntryDirection.Credit, amount, operationId);
+        Add(LedgerEntryType.Hold, BalanceBucket.Available, EntryDirection.Debit, amount, operationId, paymentReference);
+        Add(LedgerEntryType.Hold, BalanceBucket.Held, EntryDirection.Credit, amount, operationId, paymentReference);
     }
 
-    private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction, decimal amount, string operationId)
+    public bool Release(string holdOperationId, string? paymentReference = null)
     {
-        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow) { WalletId = Id });
+        if (IsHoldClosed(holdOperationId))
+            return false;
+
+        var heldAmount = HeldAmount(holdOperationId);
+        if (heldAmount == 0m)
+            return false;
+
+        Add(LedgerEntryType.HoldRelease, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId, paymentReference);
+        Add(LedgerEntryType.HoldRelease, BalanceBucket.Available, EntryDirection.Credit, heldAmount, holdOperationId, paymentReference);
+        return true;
+    }
+
+    public bool Settle(string holdOperationId, string? paymentReference = null)
+    {
+        if (IsHoldClosed(holdOperationId))
+            return false;
+
+        var heldAmount = HeldAmount(holdOperationId);
+        if (heldAmount == 0m)
+            return false;
+
+        Add(LedgerEntryType.FinalCharge, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId, paymentReference);
+        return true;
+    }
+
+    public decimal CreditCommission(decimal feeAmount, decimal rate, string operationId, string? paymentReference = null)
+    {
+        var alreadyCredited = _entries.Any(e =>
+            e.EntryType == LedgerEntryType.AgentCommission && e.OperationId == operationId);
+        if (alreadyCredited)
+            return 0m;
+
+        var commission = Math.Round(feeAmount * rate, 2, MidpointRounding.AwayFromZero);
+        if (commission == 0m)
+            return 0m;
+
+        Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Credit, commission, operationId, paymentReference);
+        return commission;
+    }
+
+    private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction,
+        decimal amount, string operationId, string? paymentReference)
+    {
+        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow)
+        {
+            WalletId = Id,
+            PaymentReference = paymentReference
+        });
     }
 
     private decimal Balance(BalanceBucket bucket) =>
         _entries.Where(e => e.Bucket == bucket)
                 .Sum(e => e.Direction == EntryDirection.Credit ? e.Amount : -e.Amount);
-
-    public bool Release(string holdOperationId)
-    {
-        if (IsHoldClosed(holdOperationId))
-            return false;
-
-        var heldAmount = HeldAmount(holdOperationId);
-        if (heldAmount == 0m)
-            return false;
-
-        Add(LedgerEntryType.HoldRelease, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId);
-        Add(LedgerEntryType.HoldRelease, BalanceBucket.Available, EntryDirection.Credit, heldAmount, holdOperationId);
-        return true;
-    }
-
-
-    public bool Settle(string holdOperationId)
-    {
-        if (IsHoldClosed(holdOperationId))
-            return false;
-
-        var heldAmount = HeldAmount(holdOperationId);
-        if (heldAmount == 0m)
-            return false;
-
-        Add(LedgerEntryType.FinalCharge, BalanceBucket.Held, EntryDirection.Debit, heldAmount, holdOperationId);
-        return true;
-    }
-
 
     private bool IsHoldClosed(string holdOperationId) =>
         _entries.Any(e => e.OperationId == holdOperationId
@@ -84,24 +102,6 @@ public class WalletAccount
                             && e.OperationId == holdOperationId)
                 .Sum(e => e.Amount);
 
-
-    public decimal CreditCommission(decimal feeAmount, decimal rate, string operationId)
-    {
-        var alreadyCredited = _entries.Any(e =>
-            e.EntryType == LedgerEntryType.AgentCommission && e.OperationId == operationId);
-        if (alreadyCredited)
-            return 0m;
-
-        var commission = Math.Round(feeAmount * rate, 2, MidpointRounding.AwayFromZero);
-        if (commission == 0m)
-            return 0m;
-
-        Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Credit, commission, operationId);
-        return commission;
-    }
-
     private bool HasEntry(LedgerEntryType type, string operationId) =>
-       _entries.Any(e => e.EntryType == type && e.OperationId == operationId);
-
-
+        _entries.Any(e => e.EntryType == type && e.OperationId == operationId);
 }

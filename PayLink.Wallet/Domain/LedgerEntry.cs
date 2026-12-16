@@ -18,4 +18,5 @@ public record LedgerEntry(
 {
     public Guid Id { get; init; } = Guid.NewGuid();   // the row's key
     public Guid WalletId { get; init; }               // which wallet this line belongs to
+    public string? PaymentReference { get; init; }    // links the line to A's payment (no foreign key)
 }

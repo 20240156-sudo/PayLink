@@ -20,6 +20,7 @@ public class WalletDbContext : DbContext
         {
             b.ToTable("wallet");
             b.HasKey(w => w.Id);
+            b.Property(w => w.Id).ValueGeneratedNever();
             b.Property(w => w.OwnerType).HasConversion<string>().HasMaxLength(20);
             b.Property(w => w.Currency).HasMaxLength(3);
             b.HasIndex(w => w.CustomerId).IsUnique();
@@ -36,6 +37,9 @@ public class WalletDbContext : DbContext
         {
             b.ToTable("ledger_entry");
             b.HasKey(e => e.Id);
+            b.Property(e => e.Id).ValueGeneratedNever();
+            b.Property(e => e.PaymentReference).HasMaxLength(100);
+            b.HasIndex(e => e.PaymentReference);
             b.Property(e => e.EntryType).HasConversion<string>().HasMaxLength(30);
             b.Property(e => e.Bucket).HasConversion<string>().HasMaxLength(20);
             b.Property(e => e.Direction).HasConversion<string>().HasMaxLength(10);

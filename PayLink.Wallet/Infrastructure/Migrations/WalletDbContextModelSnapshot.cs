@@ -118,7 +118,6 @@ namespace PayLink.Wallet.Infrastructure.Migrations
             modelBuilder.Entity("PayLink.Wallet.Domain.LedgerEntry", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("Amount")
@@ -148,10 +147,16 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid>("WalletId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PaymentReference");
 
                     b.HasIndex("WalletId", "OperationId", "EntryType", "Bucket")
                         .IsUnique();
@@ -199,7 +204,6 @@ namespace PayLink.Wallet.Infrastructure.Migrations
             modelBuilder.Entity("PayLink.Wallet.Domain.WalletAccount", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("AgentId")
