@@ -16,10 +16,13 @@ public class WalletAccount
     public decimal Available => Balance(BalanceBucket.Available);
     public decimal Held => Balance(BalanceBucket.Held);
 
-    public void TopUp(decimal amount, string operationId)
-    {
-        Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
-    }
+public void TopUp(decimal amount, string operationId)
+{
+    // same operationId + type already recorded → do nothing
+    if (HasEntry(LedgerEntryType.TopUp, operationId)) return;
+
+    Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
+}
 
     public void Hold(decimal amount, string operationId)
     {
