@@ -41,6 +41,7 @@ public class BillerFactoryTests
             ["Billers:Retry:OffsetsMinutes:2"] = "15",
             ["Billers:ElectroCo:BaseUrl"] = "http://electroco.test/",
             ["Billers:ElectroCo:TimeoutSeconds"] = "10",
+            ["Billers:ElectroCo:SigningSecret"] = "test-secret",
             ["Billers:AquaCo:BaseUrl"] = "http://aquaco.test/",
             ["Billers:AquaCo:TimeoutSeconds"] = "10",
             ["Billers:TopUpNet:BaseUrl"] = "http://topupnet.test/",
