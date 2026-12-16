@@ -99,13 +99,13 @@ public class ElectroCoAdapterTests
         Assert.Equal(ExpectedSignature("PAY-1"), handler.Calls[0].Request.Headers.GetValues("X-Signature").Single());
     }
     [Fact]
-public async Task Pay_WhenBillerReturnsMalformedJson_ReturnsTimeout()
-{
-    var handler = StubHandler.Returning(StubHandler.Json("{invalid json"));
+    public async Task Pay_WhenBillerReturnsMalformedJson_ReturnsTimeout()
+    {
+        var handler = StubHandler.Returning(StubHandler.Json("{invalid json"));
 
-    var result = await Create(handler).PayAsync(Request);
+        var result = await Create(handler).PayAsync(Request);
 
-    Assert.Equal(BillerResultStatus.Timeout, result.Status);
-    Assert.Equal("Biller returned an unreadable response", result.Reason);
-}
+        Assert.Equal(BillerResultStatus.Timeout, result.Status);
+        Assert.Equal("Biller returned an unreadable response", result.Reason);
+    }
 }

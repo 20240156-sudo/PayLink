@@ -54,34 +54,34 @@ public sealed class ElectroCoAdapter : IBillerAdapter
         Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(_signingSecret), Encoding.UTF8.GetBytes(data))).ToLowerInvariant();
 
     private static async Task<BillerResult> ReadAsync(HttpResponseMessage response, CancellationToken token)
-{
-    if (!response.IsSuccessStatusCode)
-        return new BillerResult(BillerResultStatus.Timeout, Reason: $"Biller returned HTTP {(int)response.StatusCode}");
-
-    ElectroCoV2Response? dto;
-
-    try
     {
-        var responseJson = await response.Content.ReadAsStringAsync(token);
-        dto = JsonSerializer.Deserialize<ElectroCoV2Response>(responseJson);
+        if (!response.IsSuccessStatusCode)
+            return new BillerResult(BillerResultStatus.Timeout, Reason: $"Biller returned HTTP {(int)response.StatusCode}");
+
+        ElectroCoV2Response? dto;
+
+        try
+        {
+            var responseJson = await response.Content.ReadAsStringAsync(token);
+            dto = JsonSerializer.Deserialize<ElectroCoV2Response>(responseJson);
+        }
+        catch (JsonException)
+        {
+            return new BillerResult(
+                BillerResultStatus.Timeout,
+                Reason: "Biller returned an unreadable response");
+        }
+
+        if (dto is null)
+            return new BillerResult(BillerResultStatus.Timeout, Reason: "Empty biller response");
+
+        return dto.Status switch
+        {
+            "PAID" => new BillerResult(BillerResultStatus.Confirmed, BillerReference: dto.TransactionId),
+            "REFUSED" => new BillerResult(BillerResultStatus.Refused, ErrorCode: dto.ErrorCode, Reason: dto.Message),
+            _ => new BillerResult(BillerResultStatus.Timeout, Reason: "Unrecognised biller response")
+        };
     }
-    catch (JsonException)
-    {
-        return new BillerResult(
-            BillerResultStatus.Timeout,
-            Reason: "Biller returned an unreadable response");
-    }
-
-    if (dto is null)
-        return new BillerResult(BillerResultStatus.Timeout, Reason: "Empty biller response");
-
-    return dto.Status switch
-    {
-        "PAID" => new BillerResult(BillerResultStatus.Confirmed, BillerReference: dto.TransactionId),
-        "REFUSED" => new BillerResult(BillerResultStatus.Refused, ErrorCode: dto.ErrorCode, Reason: dto.Message),
-        _ => new BillerResult(BillerResultStatus.Timeout, Reason: "Unrecognised biller response")
-    };
-}
 }
 internal sealed record ElectroCoV2PayRequest(
     [property: JsonPropertyName("meter_no")] string MeterNo,
