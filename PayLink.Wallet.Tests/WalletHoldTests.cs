@@ -40,7 +40,7 @@ public class WalletHoldTests
         Assert.Equal(0m, wallet.Held);
     }
 
-    
+
     [Fact]
     public void Release_Twice_ReleasesOnlyOnce()
     {
@@ -56,7 +56,7 @@ public class WalletHoldTests
         Assert.Equal(0m, wallet.Held);
     }
 
-        [Fact]
+    [Fact]
     public void Settle_ConvertsHeldMoneyToFinalCharge()
     {
         var wallet = new WalletAccount();
@@ -112,6 +112,6 @@ public class WalletHoldTests
         Assert.False(settled);
         Assert.Equal(100m, wallet.Available);
     }
-    
+
 }
 

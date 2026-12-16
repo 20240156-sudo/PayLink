@@ -15,7 +15,7 @@ public record LedgerEntry(
     decimal Amount,
     string OperationId,
     DateTime CreatedAtUtc)
-{ 
+{
     public Guid Id { get; init; } = Guid.NewGuid();   // the row's key
     public Guid WalletId { get; init; }               // which wallet this line belongs to
 }

@@ -16,13 +16,13 @@ public class WalletAccount
     public decimal Available => Balance(BalanceBucket.Available);
     public decimal Held => Balance(BalanceBucket.Held);
 
-public void TopUp(decimal amount, string operationId)
-{
-    // same operationId + type already recorded → do nothing
-    if (HasEntry(LedgerEntryType.TopUp, operationId)) return;
+    public void TopUp(decimal amount, string operationId)
+    {
+        // same operationId + type already recorded → do nothing
+        if (HasEntry(LedgerEntryType.TopUp, operationId)) return;
 
-    Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
-}
+        Add(LedgerEntryType.TopUp, BalanceBucket.Available, EntryDirection.Credit, amount, operationId);
+    }
 
     public void Hold(decimal amount, string operationId)
     {
@@ -38,7 +38,7 @@ public void TopUp(decimal amount, string operationId)
 
     private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction, decimal amount, string operationId)
     {
-        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow) { WalletId = Id} );
+        _entries.Add(new LedgerEntry(type, bucket, direction, amount, operationId, DateTime.UtcNow) { WalletId = Id });
     }
 
     private decimal Balance(BalanceBucket bucket) =>
@@ -99,9 +99,9 @@ public void TopUp(decimal amount, string operationId)
         Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Credit, commission, operationId);
         return commission;
     }
-    
+
     private bool HasEntry(LedgerEntryType type, string operationId) =>
        _entries.Any(e => e.EntryType == type && e.OperationId == operationId);
 
-                
-}             
+
+}
