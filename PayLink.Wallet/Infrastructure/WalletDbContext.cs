@@ -14,6 +14,10 @@ public class WalletDbContext : DbContext
     public DbSet<Agent> Agents => Set<Agent>();
     public DbSet<StaffUser> StaffUsers => Set<StaffUser>();
 
+    public DbSet<BillerRecord> Billers => Set<BillerRecord>();
+    public DbSet<BillerServiceRecord> BillerServices => Set<BillerServiceRecord>();
+    public DbSet<AuditLogEntry> AuditLogs => Set<AuditLogEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<WalletAccount>(b =>
@@ -84,5 +88,51 @@ public class WalletDbContext : DbContext
             b.Property(s => s.Role).HasConversion<string>().HasMaxLength(20);
         });
 
+        modelBuilder.Entity<BillerRecord>(b =>
+        {
+            b.ToTable("biller");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Code).HasMaxLength(30).IsRequired();
+            b.HasIndex(x => x.Code).IsUnique();
+            b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            b.Property(x => x.ProtocolType).HasMaxLength(20).IsRequired();
+
+            b.HasData(
+                new BillerRecord { Id = CatalogSeedIds.ElectroCo, Code = "ELECTROCO", Name = "ElectroCo", ProtocolType = "REST", IsActive = true },
+                new BillerRecord { Id = CatalogSeedIds.AquaCo, Code = "AQUACO", Name = "AquaCo", ProtocolType = "SOAP", IsActive = true },
+                new BillerRecord { Id = CatalogSeedIds.TopUpNet, Code = "TOPUPNET", Name = "TopUpNet", ProtocolType = "REST", IsActive = true });
+        });
+
+        modelBuilder.Entity<BillerServiceRecord>(b =>
+        {
+            b.ToTable("biller_service");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Category).HasMaxLength(30).IsRequired();
+            b.Property(x => x.MinAmount).HasPrecision(18, 2);
+            b.Property(x => x.MaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.RequiredFields).HasMaxLength(200).IsRequired();
+            b.HasOne<BillerRecord>().WithMany().HasForeignKey(x => x.BillerId);
+
+            b.HasData(
+                new BillerServiceRecord { Id = CatalogSeedIds.ElectricityService, BillerId = CatalogSeedIds.ElectroCo, Name = "Electricity bill", Category = "Electricity", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "meterNumber" },
+                new BillerServiceRecord { Id = CatalogSeedIds.WaterService, BillerId = CatalogSeedIds.AquaCo, Name = "Water bill", Category = "Water", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "accountNumber" },
+                new BillerServiceRecord { Id = CatalogSeedIds.MobileTopUpService, BillerId = CatalogSeedIds.TopUpNet, Name = "Mobile top-up", Category = "MobileTopUp", SupportsInquiry = false, IsActive = true, MinAmount = 5m, MaxAmount = 1000m, RequiredFields = "mobileNumber" },
+                new BillerServiceRecord { Id = CatalogSeedIds.InternetService, BillerId = CatalogSeedIds.TopUpNet, Name = "Internet bill", Category = "Internet", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "landlineNumber" });
+        });
+
+        modelBuilder.Entity<AuditLogEntry>(b =>
+        {
+            b.ToTable("audit_log");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Action).HasMaxLength(50).IsRequired();
+            b.Property(x => x.EntityType).HasMaxLength(50).IsRequired();
+            b.Property(x => x.EntityId).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Details).HasMaxLength(1000);
+            b.HasIndex(x => x.CreatedAtUtc);
+        });
     }
 }
