@@ -12,7 +12,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Build, Lint and Test
+    name: Build, Lint, Test and Docker Build
     runs-on: ubuntu-latest
 
     steps:
@@ -33,7 +33,6 @@ jobs:
       - name: Build
         run: dotnet build PayLink.slnx --configuration Release --no-restore
 
-      
       - name: Test and Collect Coverage
         run: dotnet test PayLink.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
 
@@ -44,3 +43,9 @@ jobs:
           path: PayLink.Tests/TestResults/**/coverage.cobertura.xml
           if-no-files-found: error
           retention-days: 7
+
+      - name: Build API Docker Image
+        run: docker build -t paylink-api:ci ./PayLink.API
+
+      - name: Build Mock Billers Docker Image
+        run: docker build -t paylink-mockbillers:ci ./PayLink.MockBillers

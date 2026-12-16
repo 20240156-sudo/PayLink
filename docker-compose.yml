@@ -11,10 +11,16 @@ services:
       Billers__AquaCo__BaseUrl: "http://mockbillers:8080/"
       Billers__TopUpNet__BaseUrl: "http://mockbillers:8080/"
       Billers__TopUpNet__CallbackUrl: "http://api:8080/api/billers/topupnet/callback"
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__Port: 5672
+      RabbitMQ__User: ${RABBITMQ_USER:-paylink}
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
     depends_on:
       db:
         condition: service_healthy
       mockbillers:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8080/health" ]
@@ -53,6 +59,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: paylink-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   postgres_data:
