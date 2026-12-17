@@ -1,5 +1,5 @@
 using PayLink.API.Billers;
-
+using PayLink.API.WalletApi;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -8,6 +8,9 @@ builder.Services.AddOpenApi();
 
 // Part C: registers all billers, the factory and the retry runner (see PayLink.API/Billers).
 builder.Services.AddBillers(builder.Configuration);
+
+// Part B: Wallet module (accounts, wallet, fees, fraud, catalog) and its endpoints.
+builder.Services.AddWalletApi(builder.Configuration);
 
 var app = builder.Build();
 
@@ -21,6 +24,9 @@ app.UseHttpsRedirection();
 
 // Part C: biller endpoints (TopUpNet callback, biller payment status).
 app.MapBillerEndpoints();
+
+// Part B: auth, wallet and catalog endpoints.
+app.MapWalletEndpoints();
 
 var summaries = new[]
 {

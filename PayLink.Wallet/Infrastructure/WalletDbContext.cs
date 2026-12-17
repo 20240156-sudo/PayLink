@@ -101,9 +101,10 @@ public class WalletDbContext : DbContext
             b.HasData(
                 new BillerRecord { Id = CatalogSeedIds.ElectroCo, Code = "ELECTROCO", Name = "ElectroCo", ProtocolType = "REST", IsActive = true },
                 new BillerRecord { Id = CatalogSeedIds.AquaCo, Code = "AQUACO", Name = "AquaCo", ProtocolType = "SOAP", IsActive = true },
-                new BillerRecord { Id = CatalogSeedIds.TopUpNet, Code = "TOPUPNET", Name = "TopUpNet", ProtocolType = "REST", IsActive = true });
-        });
+                new BillerRecord { Id = CatalogSeedIds.TopUpNet, Code = "TOPUPNET", Name = "TopUpNet", ProtocolType = "REST", IsActive = true },
+                new BillerRecord { Id = CatalogSeedIds.NetCo, Code = "NETCO", Name = "NetCo", ProtocolType = "BATCH_CSV", IsActive = true });
 
+        });
         modelBuilder.Entity<BillerServiceRecord>(b =>
         {
             b.ToTable("biller_service");
@@ -120,7 +121,7 @@ public class WalletDbContext : DbContext
                 new BillerServiceRecord { Id = CatalogSeedIds.ElectricityService, BillerId = CatalogSeedIds.ElectroCo, Name = "Electricity bill", Category = "Electricity", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "meterNumber" },
                 new BillerServiceRecord { Id = CatalogSeedIds.WaterService, BillerId = CatalogSeedIds.AquaCo, Name = "Water bill", Category = "Water", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "accountNumber" },
                 new BillerServiceRecord { Id = CatalogSeedIds.MobileTopUpService, BillerId = CatalogSeedIds.TopUpNet, Name = "Mobile top-up", Category = "MobileTopUp", SupportsInquiry = false, IsActive = true, MinAmount = 5m, MaxAmount = 1000m, RequiredFields = "mobileNumber" },
-                new BillerServiceRecord { Id = CatalogSeedIds.InternetService, BillerId = CatalogSeedIds.TopUpNet, Name = "Internet bill", Category = "Internet", SupportsInquiry = true, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "landlineNumber" });
+                new BillerServiceRecord { Id = CatalogSeedIds.InternetService, BillerId = CatalogSeedIds.NetCo, Name = "Internet bill", Category = "Internet", SupportsInquiry = false, IsActive = true, MinAmount = 5m, MaxAmount = 10000m, RequiredFields = "landlineNumber" });
         });
 
         modelBuilder.Entity<AuditLogEntry>(b =>

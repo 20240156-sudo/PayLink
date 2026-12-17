@@ -324,6 +324,14 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                             IsActive = true,
                             Name = "TopUpNet",
                             ProtocolType = "REST"
+                        },
+                        new
+                        {
+                            Id = new Guid("b0000000-0000-0000-0000-000000000004"),
+                            Code = "NETCO",
+                            IsActive = true,
+                            Name = "NetCo",
+                            ProtocolType = "BATCH_CSV"
                         });
                 });
 
@@ -410,14 +418,14 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                         new
                         {
                             Id = new Guid("5e000000-0000-0000-0000-000000000004"),
-                            BillerId = new Guid("b0000000-0000-0000-0000-000000000003"),
+                            BillerId = new Guid("b0000000-0000-0000-0000-000000000004"),
                             Category = "Internet",
                             IsActive = true,
                             MaxAmount = 10000m,
                             MinAmount = 5m,
                             Name = "Internet bill",
                             RequiredFields = "landlineNumber",
-                            SupportsInquiry = true
+                            SupportsInquiry = false
                         });
                 });
 
