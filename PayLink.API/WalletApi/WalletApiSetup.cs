@@ -11,8 +11,8 @@ public static class WalletApiSetup
     // Part B: registers the Wallet module (connection string comes from ConnectionStrings__Default)
     public static IServiceCollection AddWalletApi(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("ConnectionStrings__Default is not set");
+        // may be empty (for example in CI without a database): the error is raised only when the database is really used
+        var connectionString = configuration.GetConnectionString("Default") ?? "";
 
         var fees = configuration.GetSection("Fees").Get<FeeOptions>()
             ?? throw new InvalidOperationException("The 'Fees' section is missing in appsettings.json");

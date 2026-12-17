@@ -19,7 +19,12 @@ public static class WalletModule
         WalletOptions wallet)
     {
         services.AddDbContext<WalletDbContext>(options =>
-            options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_wallet")));
+        {
+            if (string.IsNullOrWhiteSpace(connectionString))
+                throw new InvalidOperationException("ConnectionStrings__Default is not set");
+
+            options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_wallet"));
+        });
 
         // settings (one instance for the whole app)
         services.AddSingleton(fees);
