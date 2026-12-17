@@ -1,4 +1,5 @@
 namespace PayLink.API.PaymentCore.Application.Contracts;
+
 public record CreatePaymentRequest(
     Guid CustomerId,
     string BillerCode,

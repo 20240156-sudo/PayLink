@@ -11,8 +11,8 @@ public static class CreatePaymentRequestValidator
 
         if (request.CustomerId == Guid.Empty)
             return new("INVALID_CUSTOMER", "Customer ID is required.");
-if (string.IsNullOrWhiteSpace(request.CustomerContact))
-    return new("INVALID_CUSTOMER_CONTACT", "Customer contact is required.");
+        if (string.IsNullOrWhiteSpace(request.CustomerContact))
+            return new("INVALID_CUSTOMER_CONTACT", "Customer contact is required.");
 
         if (string.IsNullOrWhiteSpace(request.BillerCode))
             return new("INVALID_BILLER", "Biller code is required.");

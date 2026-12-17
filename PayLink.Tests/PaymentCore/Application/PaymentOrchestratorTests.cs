@@ -1,8 +1,10 @@
+
 using PayLink.API.PaymentCore.Application;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Application.Contracts;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Domain;
+using PayLink.API.Notifications;
 using Xunit;
 
 namespace PayLink.Tests.PaymentCore.Application;
@@ -38,8 +40,7 @@ public class PaymentOrchestratorTests
         var wallet = new FakeWallet();
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(
-                BillerPaymentStatus.Timeout)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Timeout)
         };
 
         var orchestrator = CreateOrchestrator(wallet, biller);
@@ -89,7 +90,8 @@ public class PaymentOrchestratorTests
             new RejectingFraudChecker(),
             new FakeFeeCalculator(),
             wallet,
-            biller);
+            biller,
+            new FakePaymentEventPublisher());
 
         var result = await orchestrator.CreatePaymentAsync(
             ValidRequest(), "fraud-key");
@@ -111,8 +113,7 @@ public class PaymentOrchestratorTests
         var wallet = new FakeWallet();
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(
-                BillerPaymentStatus.Completed)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed)
         };
 
         var store = new FakeIdempotencyStore();
@@ -123,7 +124,8 @@ public class PaymentOrchestratorTests
             new FakeFraudChecker(),
             new FakeFeeCalculator(),
             wallet,
-            biller);
+            biller,
+            new FakePaymentEventPublisher());
 
         var request = ValidRequest();
 
@@ -156,8 +158,7 @@ public class PaymentOrchestratorTests
 
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(
-                BillerPaymentStatus.Refused)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Refused)
         };
 
         var orchestrator = CreateOrchestrator(wallet, biller);
@@ -182,8 +183,7 @@ public class PaymentOrchestratorTests
 
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(
-                BillerPaymentStatus.Completed)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed)
         };
 
         var orchestrator = CreateOrchestrator(wallet, biller);
@@ -201,10 +201,7 @@ public class PaymentOrchestratorTests
     [Fact]
     public async Task WalletHoldThrows_ShouldBecomeUnknown()
     {
-        var wallet = new FakeWallet
-        {
-            ThrowOnHold = true
-        };
+        var wallet = new FakeWallet { ThrowOnHold = true };
 
         var orchestrator = CreateOrchestrator(
             wallet, new FakeBiller());
@@ -223,11 +220,7 @@ public class PaymentOrchestratorTests
     public async Task BillerThrows_ShouldBecomeUnknown_WithoutReleasingFunds()
     {
         var wallet = new FakeWallet();
-
-        var biller = new FakeBiller
-        {
-            ThrowOnCall = true
-        };
+        var biller = new FakeBiller { ThrowOnCall = true };
 
         var orchestrator = CreateOrchestrator(wallet, biller);
 
@@ -268,11 +261,9 @@ public class PaymentOrchestratorTests
     public async Task SameIdempotencyKey_DifferentRequest_ShouldReturnConflict()
     {
         var wallet = new FakeWallet();
-
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(
-                BillerPaymentStatus.Completed)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed)
         };
 
         var orchestrator = CreateOrchestrator(wallet, biller);
@@ -280,8 +271,7 @@ public class PaymentOrchestratorTests
         var firstRequest = ValidRequest();
         var secondRequest = firstRequest with { Amount = 200m };
 
-        await orchestrator.CreatePaymentAsync(
-            firstRequest, "conflict-key");
+        await orchestrator.CreatePaymentAsync(firstRequest, "conflict-key");
 
         var result = await orchestrator.CreatePaymentAsync(
             secondRequest, "conflict-key");
@@ -303,16 +293,14 @@ public class PaymentOrchestratorTests
             new FakeFraudChecker(),
             new InvalidFeeCalculator(),
             wallet,
-            new FakeBiller());
+            new FakeBiller(),
+            new FakePaymentEventPublisher());
 
         var result = await orchestrator.CreatePaymentAsync(
             ValidRequest(), "invalid-fee-key");
 
         Assert.False(result.Succeeded);
-        Assert.Equal(
-            "INVALID_FEE_CALCULATION",
-            result.Error!.Code);
-
+        Assert.Equal("INVALID_FEE_CALCULATION", result.Error!.Code);
         Assert.False(wallet.HoldCalled);
     }
 
@@ -326,7 +314,8 @@ public class PaymentOrchestratorTests
             new FakeFraudChecker(),
             new FakeFeeCalculator(),
             wallet,
-            biller);
+            biller,
+            new FakePaymentEventPublisher());
     }
 
     private static CreatePaymentRequest ValidRequest()
@@ -336,7 +325,19 @@ public class PaymentOrchestratorTests
             "TEST_BILLER",
             100m,
             "EGP",
-            new Dictionary<string, string>());
+            new Dictionary<string, string>())
+        {
+            CustomerContact = "test@example.com"
+        };
+    }
+
+    // Fake Payment Event Publisher
+    private sealed class FakePaymentEventPublisher : IPaymentEventPublisher
+    {
+        public Task PublishAsync(
+            PaymentFinished payment,
+            CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     // Fake Repository
@@ -385,8 +386,7 @@ public class PaymentOrchestratorTests
             string billerCode,
             decimal amount,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(
-                new FeeCalculationResult(5m, amount + 5m));
+            => Task.FromResult(new FeeCalculationResult(5m, amount + 5m));
     }
 
     private sealed class InvalidFeeCalculator : IPaymentFeeCalculator
@@ -395,8 +395,7 @@ public class PaymentOrchestratorTests
             string billerCode,
             decimal amount,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(
-                new FeeCalculationResult(-5m, amount - 5m));
+            => Task.FromResult(new FeeCalculationResult(-5m, amount - 5m));
     }
 
     // Fake Wallet
@@ -410,14 +409,9 @@ public class PaymentOrchestratorTests
         public bool ThrowOnRelease { get; set; }
         public bool ThrowOnSettle { get; set; }
 
-        public WalletOperationResult HoldResult { get; set; }
-            = new(true);
-
-        public WalletOperationResult ReleaseResult { get; set; }
-            = new(true);
-
-        public WalletOperationResult SettleResult { get; set; }
-            = new(true);
+        public WalletOperationResult HoldResult { get; set; } = new(true);
+        public WalletOperationResult ReleaseResult { get; set; } = new(true);
+        public WalletOperationResult SettleResult { get; set; } = new(true);
 
         public Task<WalletOperationResult> HoldFundsAsync(
             Guid customerId,
@@ -463,9 +457,7 @@ public class PaymentOrchestratorTests
     private sealed class FakeBiller : IBillerGateway
     {
         public BillerPaymentResult Result { get; set; } = default!;
-
         public bool ThrowOnCall { get; set; }
-
         public int CallCount { get; private set; }
 
         public Task<BillerPaymentResult> PayAsync(
@@ -535,7 +527,6 @@ public class PaymentOrchestratorTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             _records[key] = record;
-
             return Task.CompletedTask;
         }
     }
