@@ -1,3 +1,4 @@
+
 name: PayLink CI
 
 on:
@@ -11,10 +12,34 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: Build, Lint, Test and Docker Build
     runs-on: ubuntu-latest
+
+    env:
+      POSTGRES_DB: PayLinkDB
+      POSTGRES_USER: paylink_user
+      POSTGRES_PASSWORD: paylink_ci_password
+      ConnectionStrings__Default: "Host=localhost;Port=5432;Database=PayLinkDB;Username=paylink_user;Password=paylink_ci_password"
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: PayLinkDB
+          POSTGRES_USER: paylink_user
+          POSTGRES_PASSWORD: paylink_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paylink_user -d PayLinkDB"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout Repository
@@ -42,6 +67,12 @@ jobs:
       - name: Build
         run: dotnet build PayLink.slnx --configuration Release --no-restore
 
+      - name: Install EF Core CLI
+        run: dotnet tool install --tool-path ./.dotnet/tools dotnet-ef --version 10.0.16
+
+      - name: Apply Wallet Database Migrations
+        run: ./.dotnet/tools/dotnet-ef database update --project PayLink.Wallet --startup-project PayLink.Wallet
+
       - name: Test and Collect Coverage
         run: dotnet test PayLink.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
 
@@ -49,7 +80,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: paylink-coverage-report
-          path: PayLink.Tests/TestResults/**/coverage.cobertura.xml
+          path: |
+            PayLink.Tests/TestResults/**/coverage.cobertura.xml
+            PayLink.Wallet.Tests/TestResults/**/coverage.cobertura.xml
           if-no-files-found: error
           retention-days: 7
 
@@ -65,14 +98,17 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
     concurrency: deploy-local
+
     env:
       IMAGE_TAG: ${{ github.sha }}
       POSTGRES_DB: PayLinkDB
       POSTGRES_USER: paylink_user
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
       RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Deploy, health check, rollback on failure
         shell: bash
         run: bash scripts/deploy.sh
