@@ -57,7 +57,7 @@ The GitHub Actions workflow runs formatting checks, a static floating-point decl
 ## Architecture and project documentation
 
 - `docs/adr/` — Architecture Decision Records.
-- `docs/design/` — UML and sequence diagram source files.
+- `docs/design/` — UML, sequence diagrams, and Observer Pattern documentation.
 - `docs/architecture-decisions.md` — Architecture overview and decision index.
 - `docs/quality-attributes-analysis.md` — NFR analysis and verification status.
 - `docs/part-d-completion-status.md` — Implemented work, verification history, and remaining limitations.
