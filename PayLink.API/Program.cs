@@ -2,6 +2,8 @@
 using PayLink.API.Messaging;
 using PayLink.API.Billers;
 using PayLink.API.Notifications;
+using PayLink.API.Reconciliation;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +22,7 @@ builder.Services.AddNotifications(builder.Configuration);
 
 // Part D: Register RabbitMQ messaging services.
 builder.Services.AddMessaging(builder.Configuration);
+builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 
 var app = builder.Build();
 
@@ -73,7 +76,7 @@ app.MapGet("/health/rabbitmq", async (
 })
 .WithName("RabbitMqHealthCheck")
 .WithTags("Health");
-
+app.MapReconciliationEndpoints();
 app.Run();
 
 public partial class Program { }
