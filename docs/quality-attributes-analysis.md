@@ -1,60 +1,75 @@
 # PayLink Quality Attributes Analysis
 
-## 1. Performance
+This document distinguishes implemented mechanisms from acceptance evidence. A feature is not marked verified until its corresponding test or measurement has actually been executed.
 
-**Requirement:** PayLink must sustain at least 100 payments per second for one minute against mock billers (NFR-02).
+## NFR-01 — Correctness
 
-**Architectural considerations:**
-- The modular monolith avoids network communication between internal modules during the core payment flow.
-- Biller integrations use separate adapters, allowing each external integration to handle its own protocol and response behavior.
-- Database operations involving wallet balances, fund holds, and ledger entries must be designed to preserve correctness under concurrent requests.
-- Slow or unavailable billers may affect payment response times, so timeout and retry policies must be applied carefully.
+**Requirement:** Zero double charges in duplicate-payment tests and zero negative balances in concurrent-payment tests.
 
-**Evaluation plan:**
-- Run a load test against the Dockerized application using mock billers.
-- Sustain 100 payment requests per second for at least one minute.
-- Measure throughput, response time, error rate, and resource utilization.
-- Verify that concurrent requests do not cause duplicate charges or negative wallet balances.
+**Current status:** Not verifiable in this repository snapshot. The Accounts/Wallet/Ledger and Payment Processing modules are not present, so duplicate payment and concurrent balance behavior cannot yet be tested end-to-end. The biller callback handler has focused duplicate/conflict tests, but those do not prove wallet-level exactly-once money movement.
 
-**Current status:** The Dockerized application and mock biller services have been built and run successfully. The required 100-payments-per-second load test has not yet been verified.
+## NFR-02 — Performance
 
-## 2. Availability and Resilience
+**Requirement:** Sustain at least 100 payments/second for one minute against mock billers.
 
-**Requirement:** Failure of one biller must not prevent customers from paying other billers (NFR-03).
+**Evaluation plan:** Run a load test against the completed payment endpoint and mock biller services. Record achieved throughput, latency percentiles, error rate, and resource use.
 
-**Architectural considerations:**
-- Each biller is integrated through an independent adapter.
-- Biller-specific failures and response formats are handled within the Biller Integration module.
-- Timeout handling prevents an unresponsive synchronous biller from blocking a payment indefinitely.
-- Unknown payments retain their funds until a later re-query, callback, or reconciliation result resolves them.
-- Docker Compose health checks help identify unhealthy application and dependency containers.
+**Current status:** Not verified. This snapshot has biller adapter endpoints and mock biller services, but no end-to-end payment processing endpoint that performs the complete payment lifecycle. A throughput test against a health or adapter-only endpoint would not prove the stated requirement and is therefore not presented as NFR-02 evidence.
 
-**Evaluation plan:**
-- Simulate an outage of one mock biller.
-- Verify that requests to that biller fail or follow the defined timeout behavior.
-- Verify that payments through the other available billers continue to work.
-- Verify that an unhealthy dependency is detected by its health check.
+## NFR-03 — Resilience
 
-**Current status:** The Docker Compose services have health checks, and the API and mock biller health endpoints have been verified. The isolated-biller-outage test remains to be performed.
+**Requirement:** Failure of one biller must not prevent payments to other billers.
 
-## 3. Modifiability
+**Implemented mechanisms:**
+- Each biller has an independent `IBillerAdapter` implementation.
+- Biller-specific HTTP handling and timeout translation are contained within each adapter.
+- The factory selects adapters by biller code.
 
-**Requirement:** Adding a new biller must require changes only to the Biller Integration module and configuration files (NFR-04).
+**Automated evidence:** `BillerFactoryTests.FailureOfOneBiller_DoesNotAffectOtherBillers` uses separate HTTP handlers for ElectroCo, AquaCo, and TopUpNet. AquaCo returns an HTTP 503 while the other adapters still return their expected results.
 
-**Architectural considerations:**
-- PayLink uses a Hexagonal Modular Monolith architecture.
-- The `IBillerAdapter` interface separates the payment flow from biller-specific implementations.
-- Dependency injection and biller registration allow adapters to be added without changing the core payment workflow.
-- Protocol-specific request mapping, response handling, and error translation remain inside each biller integration.
+**Current status:** Test added; execution must be confirmed by running the test suite or the GitHub Actions workflow. This test verifies adapter-level isolation, not a full wallet/payment workflow under production load.
 
-**Evaluation plan:**
-- Add a new mock biller through a separate adapter implementation and its required configuration.
-- Review the Git diff of the implementation.
-- Verify that no unrelated business modules or core payment logic were modified.
-- Run the automated test suite to confirm existing biller integrations still work.
+## NFR-04 — Modifiability
 
-**Current status:** The adapter abstraction and multiple biller implementations are present. The formal acceptance check—adding another biller and verifying the resulting Git diff—has not yet been completed.
+**Requirement:** Adding a biller changes only the Biller Integration module and configuration.
 
-## Conclusion
+**Implemented mechanisms:**
+- `IBillerAdapter` isolates protocol-specific behavior.
+- `BillerAdapterFactory` resolves adapters without hard-coded biller branches.
+- Module registration discovers `IBillerModule` implementations through dependency injection.
 
-The Hexagonal Modular Monolith provides a suitable foundation for PayLink's performance, resilience, and modifiability requirements. Existing Docker health checks, independent biller adapters, and automated tests support these quality goals. However, the required load test, biller-outage test, and new-biller modification test must still be executed before these targets can be considered fully verified.
+**Automated evidence:** `BillerFactoryTests.NewBiller_IsUsableWithoutChangingFactory` and `AddBillers_FindsAllThreeBillerModulesFromConfiguration` verify factory extensibility and registration.
+
+**Current status:** The structural tests exist. The formal acceptance evidence—a Git diff from a dedicated new-biller change showing only integration and configuration files—still requires a separately recorded change.
+
+## NFR-05 — Auditability
+
+**Requirement:** Every money movement has an audit record containing who, when, and why.
+
+**Current status:** Blocked by the absence of Accounts/Wallet/Ledger and Payment Processing modules in this repository snapshot. Implementing an isolated audit store before the ledger contract is available would not prove that every ledger operation is audited. The audit interface and transaction boundary must be agreed with the Wallet/Ledger owner before implementation.
+
+## NFR-06 — Testability
+
+**Requirement:** At least 70% line coverage on domain logic.
+
+**Current status:** The repository includes Coverlet configuration that excludes generated `obj` sources and the CI workflow uploads Cobertura coverage. A previous local run reported 75.78% line coverage across the then-instrumented API code after excluding generated files. This is overall coverage for the available API code, not coverage of a separate domain layer. Re-run CI after the latest changes and evaluate domain coverage once the domain module is present.
+
+## NFR-07 — Precision
+
+**Requirement:** Use exact decimal money values, never `float` or `double`; round to two decimal places using half-up rounding. The requirements specify mobile top-up fee examples of 33.33 EGP -> 1.00 EGP and 100.37 EGP -> 1.51 EGP.
+
+**Implemented mechanisms:** Existing biller request contracts use `decimal` for amounts. The CI workflow includes a static guard against `float` or `double` variable declarations in API C# source.
+
+**Current status:** The available code uses `decimal` for biller amounts. The fee calculation and rounding acceptance tests cannot be demonstrated because the Fees module and its business rules are not present in this snapshot.
+
+## Summary of verification boundaries
+
+| Requirement | Current evidence | Remaining work |
+|---|---|---|
+| NFR-01 | Callback duplicate/conflict tests only | Wallet/payment idempotency and concurrent balance tests |
+| NFR-02 | Mock billers exist | Complete payment endpoint and 100 RPS/60-second load run |
+| NFR-03 | Adapter isolation test added | Execute test and verify CI |
+| NFR-04 | Factory extensibility/registration tests | Preserve a dedicated new-biller Git diff as evidence |
+| NFR-05 | No ledger/audit implementation | Integrate with Part B ledger and audit every movement |
+| NFR-06 | Coverlet + CI artifact; previous API coverage measurement | Re-run CI; measure actual domain layer when available |
+| NFR-07 | `decimal` biller amount and CI static guard | Fee module and required rounding unit tests |

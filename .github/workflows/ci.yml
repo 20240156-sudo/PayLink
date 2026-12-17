@@ -6,6 +6,7 @@ on:
       - "**"
     tags:
       - "phase-1"
+      - "final"
   pull_request:
     branches:
       - main
@@ -30,6 +31,14 @@ jobs:
       - name: Lint
         run: dotnet format PayLink.slnx --verify-no-changes --no-restore
 
+      - name: Check monetary numeric types
+        shell: bash
+        run: |
+          if grep -R -nE '(^|[^[:alnum:]_])(float|double)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' PayLink.API --include='*.cs'; then
+            echo "Floating-point declarations are not allowed for PayLink monetary values."
+            exit 1
+          fi
+
       - name: Build
         run: dotnet build PayLink.slnx --configuration Release --no-restore
 
@@ -49,3 +58,21 @@ jobs:
 
       - name: Build Mock Billers Docker Image
         run: docker build -t paylink-mockbillers:ci ./PayLink.MockBillers
+
+  deploy:
+    name: Deploy locally
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    concurrency: deploy-local
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      POSTGRES_DB: PayLinkDB
+      POSTGRES_USER: paylink_user
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy, health check, rollback on failure
+        shell: bash
+        run: bash scripts/deploy.sh

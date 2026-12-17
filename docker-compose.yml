@@ -1,5 +1,6 @@
 services:
   api:
+    image: paylink-api:${IMAGE_TAG:-latest}
     build:
       context: ./PayLink.API
       dockerfile: Dockerfile
@@ -30,6 +31,7 @@ services:
       start_period: 15s
 
   mockbillers:
+    image: paylink-mockbillers:${IMAGE_TAG:-latest}
     build:
       context: ./PayLink.MockBillers
       dockerfile: Dockerfile

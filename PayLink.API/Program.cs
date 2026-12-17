@@ -1,6 +1,7 @@
 
 using PayLink.API.Messaging;
 using PayLink.API.Billers;
+using PayLink.API.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,9 @@ builder.Services.AddOpenApi();
 
 // Part C: Register billers, factory and retry runner.
 builder.Services.AddBillers(builder.Configuration);
+
+// Part D: Payment observers and notifications.
+builder.Services.AddNotifications(builder.Configuration);
 
 // Part D: Register RabbitMQ messaging services.
 builder.Services.AddMessaging(builder.Configuration);
