@@ -1,9 +1,11 @@
+
 namespace PayLink.API.Notifications;
 
 // Subject of the Observer pattern. A failing observer never fails the payment.
 public sealed class PaymentEventPublisher(
     IEnumerable<IPaymentObserver> observers,
     ILogger<PaymentEventPublisher> logger)
+    : IPaymentEventPublisher
 {
     public async Task PublishAsync(PaymentFinished payment, CancellationToken ct = default)
     {

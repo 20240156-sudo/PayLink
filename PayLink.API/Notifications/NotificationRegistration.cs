@@ -22,6 +22,8 @@ public static class NotificationRegistration
                 new LoggingSender(channel, sp.GetRequiredService<ILogger<LoggingSender>>()));
 
         services.AddSingleton<PaymentEventPublisher>();
+        services.AddSingleton<IPaymentEventPublisher>(
+            sp => sp.GetRequiredService<PaymentEventPublisher>());
         services.AddSingleton(sp => new NotificationDispatcher(
             sp.GetServices<INotificationSender>(), delay,
             sp.GetRequiredService<ILogger<NotificationDispatcher>>()));
