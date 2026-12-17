@@ -8,8 +8,14 @@ public sealed record PaymentFinished(
     string CustomerContact,
     PaymentOutcome Outcome,
     string? Reason = null);
-
+public interface IPaymentEventPublisher
+{
+    Task PublishAsync(
+        PaymentFinished payment,
+        CancellationToken ct = default);
+}
 // Observer pattern: the payment module publishes, observers react.
+
 public interface IPaymentObserver
 {
     Task OnPaymentFinishedAsync(PaymentFinished payment, CancellationToken ct = default);
