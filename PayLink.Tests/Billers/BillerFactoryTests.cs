@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using PayLink.API.Billers;
@@ -57,5 +58,40 @@ public class BillerFactoryTests
         Assert.Equal("ELECTROCO", factory.For("ELECTROCO").BillerCode);
         Assert.Equal("AQUACO", factory.For("AQUACO").BillerCode);
         Assert.Equal("TOPUPNET", factory.For("TOPUPNET").BillerCode);
+    }
+
+    [Fact]
+    public async Task FailureOfOneBiller_DoesNotAffectOtherBillers()
+    {
+        var electroHandler = StubHandler.Returning(
+            StubHandler.Json("""{"status":"PAID","transactionId":"EC-1"}"""));
+        var aquaHandler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>ERR</Result><Code>AQ-101</Code></PayResponse>", HttpStatusCode.ServiceUnavailable));
+        var topupHandler = StubHandler.Returning(
+            StubHandler.Json("""{"status":"accepted","transactionId":"TN-1"}""", HttpStatusCode.Accepted));
+
+        var factory = new BillerAdapterFactory(new IBillerAdapter[]
+        {
+            new ElectroCoAdapter(new HttpClient(electroHandler)
+                { BaseAddress = new Uri("http://electroco.test/") }, TimeSpan.FromSeconds(5)),
+            new AquaCoAdapter(new HttpClient(aquaHandler)
+                { BaseAddress = new Uri("http://aquaco.test/") }, TimeSpan.FromSeconds(5)),
+            new TopUpNetAdapter(new HttpClient(topupHandler)
+                { BaseAddress = new Uri("http://topupnet.test/") }, TimeSpan.FromSeconds(5),
+                "http://paylink.test/api/billers/topupnet/callback")
+        });
+
+        var request = new BillerPaymentRequest("PAY-RESILIENCE-1", "SUB-123", 100m);
+
+        var aquaResult = await factory.For("AQUACO").PayAsync(request);
+        var electroResult = await factory.For("ELECTROCO").PayAsync(request);
+        var topupResult = await factory.For("TOPUPNET").PayAsync(request);
+
+        Assert.Equal(BillerResultStatus.Timeout, aquaResult.Status);
+        Assert.Equal(BillerResultStatus.Confirmed, electroResult.Status);
+        Assert.Equal(BillerResultStatus.Accepted, topupResult.Status);
+        Assert.Single(electroHandler.Calls);
+        Assert.Single(aquaHandler.Calls);
+        Assert.Single(topupHandler.Calls);
     }
 }
