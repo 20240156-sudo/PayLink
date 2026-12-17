@@ -67,6 +67,21 @@ public class ElectroCoAdapterTests
     }
 
     [Fact]
+    public async Task Pay_WhenSignatureIsInvalid_ReturnsRefusedInsteadOfTimeout()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Json(
+                """{"status":"REFUSED","error_code":"EC2-401","message":"Invalid signature"}""",
+                HttpStatusCode.Unauthorized));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Refused, result.Status);
+        Assert.Equal("EC2-401", result.ErrorCode);
+        Assert.Equal("Invalid signature", result.Reason);
+    }
+
+    [Fact]
     public async Task Pay_WhenBillerRefuses_ReturnsRefusedWithCodeAndReason()
     {
         var handler = StubHandler.Returning(StubHandler.Json("""{"status":"REFUSED","error_code":"EC-100","message":"Invalid meter"}"""));
