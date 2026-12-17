@@ -1,87 +1,93 @@
 # ADR-002: Hybrid Module Communication Strategy
 
 ## Status
-Accepted — RabbitMQ infrastructure and API connection are implemented and verified. Event publishers, consumers, and Notifications/Reconciliation workflows are not yet implemented.
+Accepted — Direct interface-based communication is implemented for core operations. RabbitMQ infrastructure, publishers, and consumers are implemented for asynchronous Notifications and Reconciliation workflows. Full integration with persistent payment records remains pending.
+
 ## Context
 PayLink contains modules with different communication requirements.
 
-Core payment operations require immediate responses. For example, Payment Processing needs to communicate with the Biller Integration module to submit a payment and receive its current result. These interactions are better handled through clearly defined interfaces.
+Core payment operations require immediate responses. Payment Processing communicates with Biller Integration to submit payments and receive outcomes. These interactions are handled through defined interfaces.
 
-Other operations, such as sending notifications and processing reconciliation activities, do not always need to happen during the original payment request. Performing them asynchronously can reduce coupling and improve system responsiveness.
-
-The architecture must support both immediate communication and asynchronous processing without introducing unnecessary distributed-system complexity.
+Notifications and Reconciliation can perform background work independently of the original request. Asynchronous messaging helps reduce direct runtime dependencies between these operations and their producers.
 
 ## Decision
-Adopt a hybrid communication strategy:
+Adopt a hybrid communication strategy.
 
-1. **Direct Interface-Based Communication for Core Operations**
-   - Core modules communicate through defined interfaces and dependency injection.
-   - Payment Processing communicates with Biller Integration through the `IBillerAdapter` abstraction.
-   - Final biller outcomes are passed through the `IBillerOutcomeSink` abstraction.
-   - This keeps the core payment flow straightforward and allows implementations to be replaced or tested independently.
+### 1. Direct Interface-Based Communication
+- Core modules communicate through defined interfaces and dependency injection.
+- Payment Processing uses `IBillerAdapter` to communicate with biller integrations.
+- Final biller outcomes are abstracted through `IBillerOutcomeSink`.
+- Wallet and other core operations retain direct service communication where immediate results are required.
 
-2. **RabbitMQ for Notifications and Reconciliation**
-   - Use RabbitMQ as the planned message broker for asynchronous communication involving Notifications and Reconciliation.
-   - Events can be published when relevant business activities occur, allowing these modules to process work independently.
-   - RabbitMQ integration is a future implementation step and must not be considered operational in the current deployment.
+### 2. RabbitMQ for Asynchronous Workflows
+Use RabbitMQ for asynchronous communication involving Notifications and Reconciliation.
+
+- Notifications receive payment-finished events and pass them to `NotificationDispatcher`.
+- Reconciliation receives settlement messages, compares settlement records with payment records, and generates reconciliation reports.
+- Messages are published to durable queues.
+- Consumers acknowledge successfully processed messages.
+- Failed messages are rejected and routed to dead-letter queues.
+- Persistent messages and publisher confirmations are enabled.
 
 ## Alternatives Considered
 
 ### Alternative 1: Direct Synchronous Calls for All Modules
-Every module communicates with other modules through direct method calls or HTTP requests.
-
 **Advantages:**
 - Simple to implement and debug.
 - Immediate responses.
-- No message broker infrastructure required.
+- No broker infrastructure required.
 
 **Disadvantages:**
 - Stronger runtime dependency between modules.
-- A slow or unavailable downstream module can affect the caller.
-- Background operations can increase the response time of payment requests.
+- A slow or unavailable downstream component can affect the caller.
+- Background operations can increase payment request latency.
 
 ### Alternative 2: In-Process Event Bus
-Modules publish and subscribe to events through an event bus running inside the application process.
-
 **Advantages:**
 - Reduces direct dependencies between publishers and subscribers.
-- Easier to introduce than an external broker.
-- Suitable for asynchronous internal workflows within one running process.
+- Easier to introduce within a modular monolith.
 
 **Disadvantages:**
 - Events are not durable by default.
 - Events can be lost if the application stops before processing them.
-- Does not independently scale consumers.
+- Consumers cannot operate independently of the application process.
 
-### Alternative 3: RabbitMQ Message Broker
-Modules communicate asynchronously through durable messages and queues.
-
+### Alternative 3: RabbitMQ
 **Advantages:**
-- Reduces runtime coupling between producers and consumers.
-- Supports independent message processing and retries.
-- Allows Notifications and Reconciliation to evolve independently.
+- Supports asynchronous message processing.
+- Durable queues and persistent messages improve message reliability.
+- Separates message producers from consumers.
+- Dead-letter queues provide a place for messages that cannot be processed.
 
 **Disadvantages:**
 - Adds infrastructure and operational complexity.
 - Requires handling duplicate delivery and idempotency.
-- Introduces eventual consistency and additional monitoring requirements.
+- Introduces eventual consistency and monitoring responsibilities.
 
 ## Consequences
 
 ### Positive Consequences
-- Core payment operations retain straightforward request-response communication.
-- Notifications and Reconciliation can evolve toward asynchronous processing.
-- Interfaces make core module dependencies easier to test and maintain.
-- Future module extraction becomes easier.
+- Core payment operations retain straightforward interface-based communication.
+- Notifications and Reconciliation process work asynchronously.
+- Message producers do not need to call consumer implementations directly.
+- Failed messages can be isolated in dead-letter queues.
+- The architecture supports future independent evolution of these modules.
 
 ### Negative Consequences
-- The architecture requires clear rules about which communication mechanism each module should use.
-- RabbitMQ introduces additional deployment, monitoring, retry, and failure-handling responsibilities when implemented.
-- Asynchronous workflows require idempotent consumers and careful handling of eventual consistency.
+- RabbitMQ requires additional configuration, monitoring, and maintenance.
+- Consumers must handle possible duplicate message delivery.
+- Asynchronous workflows introduce eventual consistency.
+- Dead-letter messages require monitoring and an operational recovery process.
 
 ## Implementation Status
-- Interface-based biller communication is implemented through `IBillerAdapter`.
-- Final biller outcome communication is abstracted through `IBillerOutcomeSink`.
-- RabbitMQ infrastructure is included in Docker Compose.
-- RabbitMQ connection configuration and API health check are implemented and verified.
-- Event publishers, consumers, and the actual Notifications/Reconciliation workflows remain pending agreement on event contracts and implementation.
+- `IBillerAdapter` and `IBillerOutcomeSink` provide interface-based communication for biller operations.
+- RabbitMQ connection and publishing infrastructure are implemented.
+- Durable queues and corresponding dead-letter queues are declared.
+- Publisher confirmations and persistent message properties are enabled.
+- `RabbitMqPaymentObserver` publishes payment-finished events.
+- `NotificationConsumer` processes payment-finished events through `NotificationDispatcher`.
+- `ReconciliationConsumer` processes settlement messages and generates reports.
+- An asynchronous reconciliation endpoint publishes settlement messages and returns an accepted response.
+- The payment-record source currently uses `EmptyPaymentRecordSource`, which returns no payment records. Integration with the real payment module remains pending.
+- Reconciliation reports are stored in memory and are lost when the application restarts.
+- Message delivery is at least once; consumers must account for possible duplicate processing.

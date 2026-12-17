@@ -2,94 +2,119 @@
 
 ## 1. Objective
 
-This document compares two cloud deployment platforms for the PayLink application. The goal is to select a practical deployment option for the university project while considering cost, ease of deployment, scalability, and infrastructure requirements.
+This document compares the local Docker Compose deployment with two cloud deployment options for PayLink: Render and Microsoft Azure Container Apps.
 
-## 2. Platforms Compared
+The comparison considers setup complexity, cost, scalability, infrastructure requirements, and suitability for the university project.
 
-### Option A: Render (Selected)
+## 2. Option A: Local Deployment Using Docker Compose
 
-Render is selected as the primary deployment platform because it provides a relatively simple deployment workflow and integrates with GitHub repositories.
+**Status: Implemented and locally verified.**
 
-**Proposed deployment:**
+The local environment uses Docker Compose to run:
+
+- PayLink API.
+- PostgreSQL database.
+- Mock Billers service.
+- RabbitMQ message broker.
+
+**Advantages:**
+- No cloud hosting cost during local development.
+- Reproducible environment across team members.
+- Easy integration between application services.
+- Suitable for development, testing, and demonstrations.
+- Health checks help verify service readiness.
+
+**Disadvantages:**
+- Requires Docker Desktop and sufficient local resources.
+- Application availability depends on the host machine.
+- Does not provide public hosting by itself.
+- Production-level backups and monitoring require additional configuration.
+
+## 3. Option B: Render
+
+**Status: Selected as the preferred cloud option; deployment has not yet been verified.**
+
+Proposed deployment:
+
 - PayLink API: Render Web Service using Docker.
 - PostgreSQL: Render Managed PostgreSQL.
-- RabbitMQ: Separately hosted private service with persistent storage.
-- Mock Billers: Docker service for integration testing, if required.
+- RabbitMQ: Separately hosted broker with persistent storage.
+- Mock Billers: Used only where required for testing.
 
 **Advantages:**
-- Simple GitHub integration and deployment workflow.
+- Straightforward GitHub integration.
 - Supports Docker-based applications.
-- Managed PostgreSQL reduces database administration effort.
-- Suitable for small projects and demonstrations.
+- Managed PostgreSQL reduces database administration.
+- Suitable for small applications and demonstrations.
 
-**Disadvantages and risks:**
-- Persistent RabbitMQ hosting requires additional configuration and cost.
-- Free or low-cost plans may have resource and availability limitations.
-- Multiple services can increase the total monthly cost.
-- Production reliability depends on the selected service plans and configurations.
+**Disadvantages:**
+- RabbitMQ requires separate hosting and configuration.
+- Service plans may have resource and availability limitations.
+- Multiple services increase total cost.
+- Actual suitability depends on current pricing and service availability.
 
-### Option B: Microsoft Azure Container Apps
+## 4. Option C: Microsoft Azure Container Apps
 
-Azure Container Apps is considered as an alternative deployment platform.
+**Status: Evaluated as an alternative; deployment has not been verified.**
 
-**Proposed deployment:**
+Proposed deployment:
+
 - PayLink API: Azure Container App.
-- PostgreSQL: Azure Database for PostgreSQL or another managed PostgreSQL provider.
+- PostgreSQL: Azure Database for PostgreSQL or another managed provider.
 - RabbitMQ: Separately provisioned broker or hosted messaging service.
-- Mock Billers: Separate container app when needed.
+- Mock Billers: Separate container app when required.
 
 **Advantages:**
-- Advanced autoscaling capabilities.
-- Suitable for containerized .NET applications.
-- Supports managed identities, secrets, and monitoring integrations.
-- Offers flexibility for future growth.
+- Supports containerized .NET applications.
+- Provides autoscaling capabilities.
+- Integrates with monitoring and secret-management services.
+- Suitable for applications that may need more advanced cloud infrastructure.
 
-**Disadvantages and risks:**
+**Disadvantages:**
 - More complex initial configuration.
-- Requires additional cloud resources for PostgreSQL and RabbitMQ.
-- Costs can be higher depending on resource consumption.
+- PostgreSQL and RabbitMQ require additional resources.
+- Costs depend on resource consumption and selected services.
 - Requires more cloud infrastructure knowledge.
 
-## 3. Comparison
+## 5. Comparison
 
-| Criterion | Render | Azure Container Apps |
-|---|---|---|
-| Setup complexity | Low | Medium to High |
-| Docker support | Yes | Yes |
-| GitHub integration | Yes | Yes |
-| PostgreSQL | Managed option | Separate managed service |
-| RabbitMQ | Separate service | Separate broker/service |
-| Autoscaling | Plan-dependent | Advanced autoscaling |
-| Cost for a small assignment | Generally simpler to estimate | Depends on multiple resources |
-| Operational complexity | Lower | Higher |
+| Criterion | Local Docker Compose | Render | Azure Container Apps |
+|---|---|---|---|
+| Implementation status | Implemented and verified locally | Not deployed | Not deployed |
+| Setup complexity | Low | Low to Medium | Medium to High |
+| Docker support | Yes | Yes | Yes |
+| PostgreSQL | Local container | Managed option | Separate managed service |
+| RabbitMQ | Local container | Separate service | Separate broker/service |
+| Public availability | No, by default | Yes | Yes |
+| Scalability | Limited by host machine | Plan-dependent | Advanced autoscaling |
+| Cost | No cloud hosting cost | Depends on plans | Depends on resources |
+| Best use | Development and testing | Simple cloud hosting | More advanced cloud deployment |
 
-## 4. Final Decision
+## 6. Recommendation
 
-Render is selected as the primary deployment platform for PayLink.
+Docker Compose is the verified deployment approach for the current development and integration environment.
 
-The main reasons are:
-- The project is a university assignment rather than a production-scale commercial system.
-- The team needs a straightforward deployment process.
-- Docker and GitHub integration support the existing development workflow.
-- The platform reduces the infrastructure configuration effort.
+Render is selected as the preferred cloud deployment option for a future demonstration because of its relatively simple setup and GitHub integration.
 
-Azure Container Apps remains a suitable alternative if the project requires more advanced scaling, monitoring, and cloud infrastructure capabilities.
+Azure Container Apps remains a suitable alternative if the project requires more advanced scaling and cloud infrastructure capabilities.
 
-## 5. Cost Considerations
+The cloud options are architectural evaluations, not completed deployments. They must not be considered production-tested.
 
-The actual deployment cost depends on the selected service plans, resource usage, database size, and messaging infrastructure.
+## 7. Cost Considerations
 
-Before deployment, the team should verify the current pricing of:
+No fixed monthly cost is stated because neither cloud option has been deployed and the final service configuration has not been selected.
+
+Before deployment, the team should verify current pricing for:
+
 - API hosting.
 - Managed PostgreSQL.
 - RabbitMQ hosting and persistent storage.
 - Network usage and additional resources.
 
-No fixed monthly cost is assumed in this comparison because the final service configuration has not yet been deployed.
+## 8. References
 
-## 6. References
-
-- Render: https://render.com/pricing
+- Render Pricing: https://render.com/pricing
 - Render Documentation: https://render.com/docs
 - Azure Container Apps Pricing: https://azure.microsoft.com/pricing/details/container-apps/
-- Azure Container Apps Documentation: https://learn.microsoft.com/azure/container-apps/
+- Azure Container Apps Documentation: https://learn.microsoft.com/azure/container-apps
+- Docker Compose Documentation: https://docs.docker.com/compose/

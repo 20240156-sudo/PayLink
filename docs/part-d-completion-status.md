@@ -1,56 +1,83 @@
 # Part D — DevOps & Architecture Completion Status
 
-This status applies to the repository snapshot delivered with this document. It is not a claim that blocked business modules are complete.
+This document summarizes the implementation and verification status of Part D (DevOps & Architecture) in PayLink Phase 2.
 
-## Implemented in this snapshot
+## 1. Implemented Work
 
-- Dockerfiles for the API and mock biller service.
-- Docker Compose definitions for API, PostgreSQL, RabbitMQ, and mock billers.
-- Health endpoints for the API and RabbitMQ connection.
-- RabbitMQ connection configuration and lifecycle management.
-- GitHub Actions workflow for restore, formatting, Release build, tests, Cobertura artifact upload, and both Docker image builds.
-- Coverlet runsettings excluding generated `obj` C# files.
-- Architecture Decision Records and source design diagrams.
-- Biller adapter abstraction, configuration-based module registration, and adapter tests.
-- An adapter-isolation test for NFR-03.
-- A CI static guard against `float`/`double` variable declarations in API C# files.
+### Containerization and Local Deployment
+- Dockerfiles are provided for the API and Mock Billers.
+- Docker Compose defines the API, PostgreSQL, RabbitMQ, and Mock Billers services.
+- Service dependencies and health checks are configured.
+- RabbitMQ credentials are supplied through environment variables.
+- The local Docker Compose environment was successfully built and started.
 
-## Verification already reported before this handoff
+### CI/CD
+- GitHub Actions workflow is configured for restore, formatting verification, Release build, automated tests, and Docker image builds.
+- Code coverage collection and Cobertura artifact upload are configured.
+- The latest GitHub Actions run must be checked separately before claiming that the complete pipeline is green.
+- Cloud deployment has not been verified.
 
-The previous project workflow reported:
-- Docker Compose configuration and image builds succeeded.
-- API and RabbitMQ health endpoints returned HTTP 200.
-- `dotnet format` succeeded.
-- Release build succeeded.
-- 33 tests passed before the new NFR-03 test was added.
-- A previous coverage run reported 75.78% line coverage across the then-instrumented API source after excluding generated files.
+### Messaging and Observer Pattern
+- RabbitMQ connection and publishing infrastructure are implemented.
+- Durable queues and dead-letter queues are declared.
+- Persistent messages and publisher confirmations are enabled.
+- Payment-finished events can be published through `RabbitMqPaymentObserver`.
+- `NotificationConsumer` processes payment events through `NotificationDispatcher`.
+- `ReconciliationConsumer` processes settlement messages asynchronously.
+- Failed messages are rejected and routed to dead-letter queues.
+- Message delivery is at least once, so duplicate processing must be considered.
 
-These are historical results from the prior working session. They do not verify the new NFR-03 test or the modified CI workflow.
+### Reconciliation
+- Synchronous and asynchronous reconciliation endpoints are implemented.
+- The asynchronous endpoint accepts a settlement CSV and returns HTTP 202 with a report identifier.
+- The consumer compares settlement records with payment records and stores a reconciliation report.
+- The current `EmptyPaymentRecordSource` is a placeholder and returns no payment records.
+- Reports are stored in memory and are lost when the application restarts.
+- Integration with the actual Payment module data source and persistent report storage remain pending.
 
-## Required verification after opening this package
+### Architecture and Documentation
+- Three Architecture Decision Records document the architecture style, communication strategy, and data ownership.
+- Deployment options are compared: local Docker Compose, Render, and Azure Container Apps.
+- Quality attributes and design documentation are included in the `docs` directory.
 
-Run from the repository root:
+## 2. Verification Results
 
-```cmd
-dotnet restore PayLink.slnx
-dotnet format PayLink.slnx --verify-no-changes --no-restore
-dotnet build PayLink.slnx --configuration Release --no-restore
-dotnet test PayLink.slnx --configuration Release --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
-```
+The following results were reported during the development workflow:
 
-Then inspect the latest GitHub Actions run and confirm that the Cobertura artifact is uploaded.
+- Docker Compose configuration validation succeeded.
+- Docker Compose services were built and started successfully.
+- API and RabbitMQ health checks were reported healthy.
+- `dotnet test PayLink.slnx` completed with 38 passed tests and 0 failed tests.
+- `dotnet format PayLink.slnx --verify-no-changes` completed successfully.
+- The asynchronous reconciliation endpoint accepted a request and returned a report.
+- The report lookup endpoint returned a report with an empty differences list for the submitted header-only CSV.
 
-## Blocked by missing team modules/contracts
+**Important:** The header-only CSV test verifies endpoint and report flow, not reconciliation accuracy against real payment records.
 
-| Work item | Dependency | Why it cannot be truthfully completed from this snapshot |
-|---|---|---|
-| NFR-01 duplicate charges and concurrent negative-balance checks | Accounts/Wallet/Ledger + Payment Processing | No wallet or payment lifecycle implementation exists here |
-| NFR-02 100 payments/second for 60 seconds | Payment Processing endpoint | Only biller adapter endpoints and mocks exist; they are not the complete payment flow |
-| NFR-05 audit every money movement | Wallet/Ledger contract and actor/reason model | No ledger operations exist to audit |
-| NFR-07 fee rounding acceptance tests | Fees module | Fee calculation code is absent |
-| RabbitMQ publishers/consumers | Agreed event contracts from module owners | Event names, payloads, ownership, and idempotency rules must not be invented |
-| Notifications/Reconciliation workflows | Payment events + settlement contracts | Their source modules and event contracts are absent |
+These results should be supplemented with the latest CI run and coverage artifact before final submission.
 
-## Security note
+## 3. Known Limitations and Pending Verification
 
-The uploaded ZIP contained a `.env` file. It is intentionally excluded from the handoff package. The Git index and latest commit do not track `.env`, but any real credentials contained in that local file should still be rotated if they were shared outside the intended team.
+| Item | Current Status |
+|---|---|
+| Real Payment module integration for reconciliation | Pending |
+| Persistent reconciliation report storage | Pending |
+| End-to-end verification of payment event publication from the actual payment flow | Requires final integration check |
+| Consumer idempotency and duplicate-message protection | Requires further implementation/verification |
+| GitHub Actions latest successful run and coverage artifact | Must be verified |
+| Cloud deployment on Render or Azure | Evaluated, not deployed |
+| Production authentication for admin reconciliation endpoints | Not implemented in the reviewed endpoint code |
+
+## 4. Deployment Status
+
+Local Docker Compose is the implemented and verified deployment approach for development and integration.
+
+Render is the preferred cloud option in the deployment comparison. Azure Container Apps is documented as an alternative.
+
+Neither cloud deployment is claimed as completed.
+
+## 5. Final Notes
+
+Part D provides the containerized local environment, CI configuration, RabbitMQ infrastructure, asynchronous notification and reconciliation components, and architecture documentation.
+
+The remaining limitations are explicitly documented to distinguish implemented infrastructure and workflows from integrations that depend on other team modules or additional persistence and reliability work.
