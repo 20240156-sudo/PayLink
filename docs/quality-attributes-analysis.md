@@ -27,7 +27,7 @@ This document distinguishes implemented mechanisms from acceptance evidence. A f
 
 **Automated evidence:** `BillerFactoryTests.FailureOfOneBiller_DoesNotAffectOtherBillers` uses separate HTTP handlers for ElectroCo, AquaCo, and TopUpNet. AquaCo returns an HTTP 503 while the other adapters still return their expected results.
 
-**Current status:** Test added; execution must be confirmed by running the test suite or the GitHub Actions workflow. This test verifies adapter-level isolation, not a full wallet/payment workflow under production load.
+**Current status:** Verified locally. The Release test suite completed successfully with 38 passed and 0 failed tests, including the adapter-isolation test. GitHub Actions verification for the latest commit remains pending. This test verifies adapter-level isolation, not a full wallet/payment workflow under production load.
 
 ## NFR-04 — Modifiability
 
@@ -68,7 +68,7 @@ This document distinguishes implemented mechanisms from acceptance evidence. A f
 |---|---|---|
 | NFR-01 | Callback duplicate/conflict tests only | Wallet/payment idempotency and concurrent balance tests |
 | NFR-02 | Mock billers exist | Complete payment endpoint and 100 RPS/60-second load run |
-| NFR-03 | Adapter isolation test added | Execute test and verify CI |
+| NFR-03 | Adapter isolation test passed in local Release suite (38/38 tests passed) | Confirm latest GitHub Actions result |
 | NFR-04 | Factory extensibility/registration tests | Preserve a dedicated new-biller Git diff as evidence |
 | NFR-05 | No ledger/audit implementation | Integrate with Part B ledger and audit every movement |
 | NFR-06 | Coverlet + CI artifact; previous API coverage measurement | Re-run CI; measure actual domain layer when available |
