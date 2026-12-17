@@ -27,10 +27,7 @@ builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 var app = builder.Build();
 
 // Configure OpenAPI endpoint
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+app.MapOpenApi();
 
 // Part C: Biller endpoints
 app.MapBillerEndpoints();
