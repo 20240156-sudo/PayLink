@@ -47,7 +47,7 @@ Create your local environment file:
 copy .env.example .env
 ```
 
-Set the required local development values in `.env`, then start the application and its dependencies:
+Edit `.env` and replace both placeholder passwords with strong local-only values. Do not commit `.env` or share real credentials. The Compose configuration requires `RABBITMQ_PASSWORD` and `POSTGRES_PASSWORD`; it does not fall back to a known default. Then start the application and its dependencies:
 
 ```bash
 docker compose up -d --build
