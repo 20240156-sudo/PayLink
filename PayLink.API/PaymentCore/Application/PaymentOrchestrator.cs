@@ -4,6 +4,7 @@ using PayLink.API.PaymentCore.Application.Contracts;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Application.Validation;
 using PayLink.API.PaymentCore.Domain;
+using PayLink.API.Notifications;
 
 namespace PayLink.API.PaymentCore.Application;
 
@@ -15,22 +16,25 @@ public class PaymentOrchestrator
     private readonly IPaymentFeeCalculator _feeCalculator;
     private readonly IWalletPaymentGateway _wallet;
     private readonly IBillerGateway _biller;
+private readonly IPaymentEventPublisher _eventPublisher;
 
     public PaymentOrchestrator(
-        IPaymentRepository repository,
-        IdempotencyService idempotency,
-        IPaymentFraudChecker fraudChecker,
-        IPaymentFeeCalculator feeCalculator,
-        IWalletPaymentGateway wallet,
-        IBillerGateway biller)
-    {
-        _repository = repository;
-        _idempotency = idempotency;
-        _fraudChecker = fraudChecker;
-        _feeCalculator = feeCalculator;
-        _wallet = wallet;
-        _biller = biller;
-    }
+    IPaymentRepository repository,
+    IdempotencyService idempotency,
+    IPaymentFraudChecker fraudChecker,
+    IPaymentFeeCalculator feeCalculator,
+    IWalletPaymentGateway wallet,
+    IBillerGateway biller,
+    IPaymentEventPublisher eventPublisher)
+{
+    _repository = repository;
+    _idempotency = idempotency;
+    _fraudChecker = fraudChecker;
+    _feeCalculator = feeCalculator;
+    _wallet = wallet;
+    _biller = biller;
+    _eventPublisher = eventPublisher;
+}
 
     public async Task<PaymentOrchestrationResult> CreatePaymentAsync(
         CreatePaymentRequest request,
@@ -368,12 +372,38 @@ public class PaymentOrchestrator
         }
 
         await CompleteIdempotencyAsync(
-            idempotencyKey,
-            request,
-            payment,
-            result);
+    idempotencyKey,
+    request,
+    payment,
+    result);
 
-        return result;
+if (payment.Status is PaymentStatus.Completed or PaymentStatus.Failed)
+{
+    var outcome = payment.Status == PaymentStatus.Completed
+        ? PaymentOutcome.Completed
+        : PaymentOutcome.Failed;
+
+    var reason = payment.Status == PaymentStatus.Failed
+        ? billerResult.RefusalReason ?? "Biller refused payment."
+        : null;
+
+    try
+    {
+        await _eventPublisher.PublishAsync(
+            new PaymentFinished(
+                payment.Id.ToString(),
+                request.CustomerContact,
+                outcome,
+                reason),
+            CancellationToken.None);
+    }
+    catch (Exception)
+    {
+        // Notification failure must not change the payment result.
+    }
+}
+
+return result;
     }
 
     private async Task SaveCriticalStateAsync(Payment payment)
