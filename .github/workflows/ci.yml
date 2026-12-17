@@ -1,3 +1,4 @@
+
 name: PayLink CI
 
 on:
@@ -18,11 +19,12 @@ jobs:
   build-and-test:
     name: Build, Lint, Test and Docker Build
     runs-on: ubuntu-latest
+
     env:
       POSTGRES_DB: PayLinkDB
       POSTGRES_USER: paylink_user
-      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-      ConnectionStrings__Default: "Host=localhost;Port=5432;Database=PayLinkDB;Username=paylink_user;Password=${{ secrets.POSTGRES_PASSWORD }}"
+      POSTGRES_PASSWORD: paylink_ci_password
+      ConnectionStrings__Default: "Host=localhost;Port=5432;Database=PayLinkDB;Username=paylink_user;Password=paylink_ci_password"
 
     services:
       postgres:
@@ -30,7 +32,7 @@ jobs:
         env:
           POSTGRES_DB: PayLinkDB
           POSTGRES_USER: paylink_user
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_PASSWORD: paylink_ci_password
         ports:
           - 5432:5432
         options: >-
@@ -96,14 +98,17 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
     concurrency: deploy-local
+
     env:
       IMAGE_TAG: ${{ github.sha }}
       POSTGRES_DB: PayLinkDB
       POSTGRES_USER: paylink_user
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
       RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Deploy, health check, rollback on failure
         shell: bash
         run: bash scripts/deploy.sh
