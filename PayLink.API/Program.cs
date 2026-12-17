@@ -1,9 +1,12 @@
 
+using PayLink.API.PaymentCore.Application;
+using PayLink.API.PaymentCore.Application.Abstractions;
+using PayLink.API.PaymentCore.Application.Idempotency;
+using PayLink.API.PaymentCore.Infrastructure;
 using PayLink.API.Messaging;
 using PayLink.API.Billers;
 using PayLink.API.Notifications;
 using PayLink.API.Reconciliation;
-
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,28 +14,35 @@ var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT") ?? "8080";
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
-// Register OpenAPI services
+// Register OpenAPI and controllers.
 builder.Services.AddOpenApi();
+builder.Services.AddControllers();
 
-// Part C: Register billers, factory and retry runner.
+// Part A: Payment Core temporary development implementations.
+builder.Services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+builder.Services.AddSingleton<IdempotencyService>();
+builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
+
+// PaymentOrchestrator registration will follow after
+// concrete B and C service implementations are available.
+
+// Part C: Billers.
 builder.Services.AddBillers(builder.Configuration);
 
-// Part D: Payment observers and notifications.
+// Part D: Notifications, messaging and reconciliation.
 builder.Services.AddNotifications(builder.Configuration);
-
-// Part D: Register RabbitMQ messaging services.
 builder.Services.AddMessaging(builder.Configuration);
 builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 
 var app = builder.Build();
 
-// Configure OpenAPI endpoint
+// OpenAPI.
 app.MapOpenApi();
 
-// Part C: Biller endpoints
+// Part C: Biller endpoints.
 app.MapBillerEndpoints();
 
-// Part D: Health Check Endpoint
+// Health check.
 app.MapGet("/health", () =>
 {
     return Results.Ok(new
@@ -44,7 +54,7 @@ app.MapGet("/health", () =>
 .WithName("HealthCheck")
 .WithTags("Health");
 
-// Part D: RabbitMQ connection health check
+// RabbitMQ health check.
 app.MapGet("/health/rabbitmq", async (
     RabbitMqConnection connection,
     CancellationToken cancellationToken) =>
@@ -73,7 +83,10 @@ app.MapGet("/health/rabbitmq", async (
 })
 .WithName("RabbitMqHealthCheck")
 .WithTags("Health");
+
 app.MapReconciliationEndpoints();
+app.MapControllers();
+
 app.Run();
 
 public partial class Program { }
