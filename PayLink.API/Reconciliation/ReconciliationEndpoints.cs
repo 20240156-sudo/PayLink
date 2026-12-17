@@ -1,3 +1,5 @@
+using PayLink.API.Messaging;
+
 namespace PayLink.API.Reconciliation;
 
 // Development placeholder until Part A registers the real source.
@@ -31,6 +33,28 @@ public static class ReconciliationEndpoints
             }
         })
         .WithName("Reconcile")
+        .WithTags("Admin");
+
+        // Event-driven version: accept the file now, compare it in the consumer.
+        app.MapPost("/api/admin/reconciliation/{billerCode}/async", async (
+            string billerCode, DateOnly day, HttpRequest request,
+            RabbitMqBus bus, IConfiguration config, CancellationToken ct) =>
+        {
+            if (!config.GetValue<bool>("Messaging:Enabled"))
+                return Results.Problem(title: "Messaging is disabled", statusCode: 503);
+
+            using var reader = new StreamReader(request.Body);
+            var message = new SettlementReceived(
+                Guid.NewGuid(), billerCode, day, await reader.ReadToEndAsync(ct));
+            await bus.PublishAsync(Queues.SettlementReceived, message, ct);
+            return Results.Accepted($"/api/admin/reconciliation/reports/{message.Id}", new { message.Id });
+        })
+        .WithName("ReconcileAsync")
+        .WithTags("Admin");
+
+        app.MapGet("/api/admin/reconciliation/reports/{id:guid}", (Guid id, ReportStore store) =>
+            store.Find(id) is { } report ? Results.Ok(report) : Results.NotFound())
+        .WithName("ReconciliationReport")
         .WithTags("Admin");
     }
 }

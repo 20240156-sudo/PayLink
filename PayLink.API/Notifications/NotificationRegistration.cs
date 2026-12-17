@@ -21,13 +21,24 @@ public static class NotificationRegistration
             services.AddSingleton<INotificationSender>(sp =>
                 new LoggingSender(channel, sp.GetRequiredService<ILogger<LoggingSender>>()));
 
-        services.AddSingleton<NotificationQueue>();
-        services.AddSingleton<IPaymentObserver>(sp => sp.GetRequiredService<NotificationQueue>());
         services.AddSingleton<PaymentEventPublisher>();
         services.AddSingleton(sp => new NotificationDispatcher(
             sp.GetServices<INotificationSender>(), delay,
             sp.GetRequiredService<ILogger<NotificationDispatcher>>()));
-        services.AddHostedService<NotificationWorker>();
+
+        // "Messaging:Enabled" sends events through RabbitMQ; otherwise they stay in process.
+        if (config.GetValue<bool>("Messaging:Enabled"))
+        {
+            services.AddSingleton<IPaymentObserver, RabbitMqPaymentObserver>();
+            services.AddHostedService<NotificationConsumer>();
+        }
+        else
+        {
+            services.AddSingleton<NotificationQueue>();
+            services.AddSingleton<IPaymentObserver>(sp => sp.GetRequiredService<NotificationQueue>());
+            services.AddHostedService<NotificationWorker>();
+        }
+
         return services;
     }
 }

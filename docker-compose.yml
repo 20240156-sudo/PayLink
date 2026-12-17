@@ -16,6 +16,7 @@ services:
       RabbitMQ__Port: 5672
       RabbitMQ__User: ${RABBITMQ_USER:-paylink}
       RabbitMQ__Password: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      Messaging__Enabled: "true"
     depends_on:
       db:
         condition: service_healthy
@@ -55,14 +56,13 @@ services:
     ports:
       - "5432:5432"
     volumes:
-
       - postgres_data:/var/lib/postgresql/data
-
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
       interval: 5s
       timeout: 5s
       retries: 5
+
   rabbitmq:
     image: rabbitmq:4-management
     container_name: paylink-rabbitmq
