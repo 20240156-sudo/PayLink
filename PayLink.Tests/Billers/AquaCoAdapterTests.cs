@@ -1,3 +1,5 @@
+
+using System.Net;
 using PayLink.API.Billers;
 
 namespace PayLink.Tests.Billers;
@@ -33,7 +35,6 @@ public class AquaCoAdapterTests
         Assert.Contains("<Ref>PAY-2</Ref>", body);
     }
 
-    // Hard case 3 (Billers side): AquaCo refuses with an error code -> Refused with a clear reason.
     [Fact]
     public async Task Pay_WhenBillerRefusesWithCode_ReturnsRefusedWithClearReason()
     {
@@ -54,5 +55,91 @@ public class AquaCoAdapterTests
         var result = await Create(handler).PayAsync(Request);
 
         Assert.Equal(BillerResultStatus.Timeout, result.Status);
+    }
+
+    [Fact]
+    public async Task Pay_WhenSubscriberNotFound_ReturnsSpecificReason()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>ERR</Result><Code>AQ-102</Code></PayResponse>"));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Refused, result.Status);
+        Assert.Equal("AQ-102", result.ErrorCode);
+        Assert.Contains("subscriber number", result.Reason);
+    }
+
+    [Fact]
+    public async Task Pay_WhenErrorCodeIsUnknown_ReturnsDefaultReason()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>ERR</Result><Code>AQ-999</Code></PayResponse>"));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Refused, result.Status);
+        Assert.Equal("AQ-999", result.ErrorCode);
+        Assert.Equal("AquaCo refused the payment.", result.Reason);
+    }
+
+    [Fact]
+    public async Task Pay_WhenResultIsUnknown_ReturnsTimeout()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>PENDING</Result></PayResponse>"));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Timeout, result.Status);
+        Assert.Equal("Unrecognised biller response", result.Reason);
+    }
+
+    [Fact]
+    public async Task Pay_WhenResultElementIsMissing_ReturnsTimeout()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><TxnId>AQ-9</TxnId></PayResponse>"));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Timeout, result.Status);
+    }
+
+    [Fact]
+    public async Task Pay_WhenHttpResponseIsNotSuccessful_ReturnsTimeout()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>OK</Result></PayResponse>", HttpStatusCode.ServiceUnavailable));
+
+        var result = await Create(handler).PayAsync(Request);
+
+        Assert.Equal(BillerResultStatus.Timeout, result.Status);
+        Assert.Contains("503", result.Reason);
+    }
+
+    [Fact]
+    public async Task CheckStatus_WhenBillerAnswersOk_ReturnsConfirmed()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<StatusResponse><Result>OK</Result><TxnId>AQ-STATUS-1</TxnId></StatusResponse>"));
+
+        var result = await Create(handler).CheckStatusAsync("PAY-2");
+
+        Assert.Equal(BillerResultStatus.Confirmed, result.Status);
+        Assert.Equal("AQ-STATUS-1", result.BillerReference);
+        Assert.Equal(HttpMethod.Get, handler.Calls[0].Request.Method);
+        Assert.Equal("/soap/status/PAY-2", handler.Calls[0].Request.RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task CheckStatus_EscapesPaymentReferenceInUrl()
+    {
+        var handler = StubHandler.Returning(
+            StubHandler.Xml("<StatusResponse><Result>OK</Result></StatusResponse>"));
+
+        await Create(handler).CheckStatusAsync("PAY/2");
+
+        Assert.Contains("PAY%2F2", handler.Calls[0].Request.RequestUri!.OriginalString);
     }
 }

@@ -303,6 +303,51 @@ public class PaymentOrchestratorTests
         Assert.Equal("INVALID_FEE_CALCULATION", result.Error!.Code);
         Assert.False(wallet.HoldCalled);
     }
+    // 13. Biller payment request preserves all supplied values.
+    [Fact]
+    public void BillerPaymentRequest_ShouldPreserveAllProperties()
+    {
+        var paymentId = Guid.NewGuid();
+        var parameters = new Dictionary<string, string>
+        {
+            ["SubscriberId"] = "SUB-123",
+            ["AccountType"] = "Electricity"
+        };
+
+        var request = new BillerPaymentRequest(
+            paymentId,
+            "ELECTROCO",
+            350.75m,
+            "EGP",
+            parameters);
+
+        Assert.Equal(paymentId, request.PaymentId);
+        Assert.Equal("ELECTROCO", request.BillerCode);
+        Assert.Equal(350.75m, request.Amount);
+        Assert.Equal("EGP", request.Currency);
+        Assert.Same(parameters, request.Parameters);
+        Assert.Equal("SUB-123", request.Parameters["SubscriberId"]);
+        Assert.Equal("Electricity", request.Parameters["AccountType"]);
+    }
+
+    // 14. Biller payment request supports record equality.
+    [Fact]
+    public void BillerPaymentRequest_WithSameValues_ShouldBeEqual()
+    {
+        var paymentId = Guid.NewGuid();
+        var parameters = new Dictionary<string, string>
+        {
+            ["SubscriberId"] = "SUB-123"
+        };
+
+        var first = new BillerPaymentRequest(
+            paymentId, "ELECTROCO", 350m, "EGP", parameters);
+
+        var second = new BillerPaymentRequest(
+            paymentId, "ELECTROCO", 350m, "EGP", parameters);
+
+        Assert.Equal(first, second);
+    }
 
     private static PaymentOrchestrator CreateOrchestrator(
         FakeWallet wallet,
