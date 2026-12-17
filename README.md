@@ -1,6 +1,6 @@
 # PayLink
 
-PayLink is a .NET 10 backend project for wallet-based bill payments. The current repository includes the Biller Integration module (ElectroCo, AquaCo and TopUpNet adapters), mock biller services, Docker Compose infrastructure, RabbitMQ connection infrastructure, and automated tests.
+PayLink is a .NET 10 backend project for wallet-based bill payments. This repository snapshot includes the Biller Integration module (ElectroCo, AquaCo, and TopUpNet adapters), mock biller services, Docker Compose infrastructure, RabbitMQ messaging infrastructure, notification and reconciliation messaging components, and automated tests.
 
 ## Prerequisites
 
@@ -10,22 +10,28 @@ PayLink is a .NET 10 backend project for wallet-based bill payments. The current
 
 ## Run locally
 
-1. Copy `.env.example` to `.env` (`copy .env.example .env` in Windows CMD, or `cp .env.example .env` in a Unix shell).
-2. Replace the placeholder passwords in `.env` with local development values.
-3. Start the services:
+1. Create the local environment file:
+
+```cmd
+copy .env.example .env
+```
+
+2. Replace placeholder values in `.env` with local development values.
+
+3. Start the application and its dependencies:
 
 ```bash
 docker compose up -d --build
 ```
 
-4. Check the API:
+4. Verify the API and RabbitMQ health endpoints:
 
 ```bash
 curl http://localhost:5087/health
 curl http://localhost:5087/health/rabbitmq
 ```
 
-The mock biller control endpoint is available at `http://localhost:5100/control`. For example, set AquaCo to refuse requests:
+The mock biller control endpoint is available at `http://localhost:5100/control`. For example:
 
 ```bash
 curl -X POST http://localhost:5100/control/aquaco/refuse
@@ -33,7 +39,7 @@ curl -X POST http://localhost:5100/control/aquaco/refuse
 
 Available mock modes are documented in `PayLink.MockBillers/MockModes.cs`.
 
-## Build and test
+## Build, test, and format
 
 ```bash
 dotnet restore PayLink.slnx
@@ -42,19 +48,39 @@ dotnet build PayLink.slnx --configuration Release
 dotnet test PayLink.slnx --configuration Release --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
 ```
 
-The GitHub Actions workflow runs formatting, the static floating-point declaration guard, Release build, tests with Cobertura coverage, and Docker image builds.
+The GitHub Actions workflow runs formatting checks, a static floating-point declaration guard, a Release build, tests with Cobertura coverage collection, and Docker image builds.
 
 ## Architecture and project documentation
 
-- `docs/adr/` — architecture decision records.
-- `docs/design/` — source files for UML and sequence diagrams.
+- `docs/adr/` — Architecture Decision Records.
+- `docs/design/` — UML and sequence diagram source files.
+- `docs/architecture-decisions.md` — Architecture overview and decision index.
 - `docs/quality-attributes-analysis.md` — NFR analysis and verification status.
-- `docs/part-d-completion-status.md` — implemented work, historical verification, and blockers.
-- `docs/deployment-comparison.md` — deployment platform comparison.
+- `docs/part-d-completion-status.md` — Implemented work, verification history, and remaining limitations.
+- `docs/deployment-comparison.md` — Deployment platform comparison.
 - `docs/prompt-log.md` — AI prompt and correction log.
 
-## Current implementation boundaries
+## Current implementation and limitations
 
-This repository snapshot does not yet contain the Accounts/Wallet/Ledger, Payment Processing, Fees, Notifications, Fraud, or Reconciliation business modules. RabbitMQ connection infrastructure is present, but event publishers, consumers, and event contracts are not implemented. The biller adapter contracts currently use team-defined mock payloads and must be aligned with instructor-provided contracts before production use.
+### Implemented
 
-Consequently, NFR-02 (100 payments/second through the payment flow) and NFR-05 (audit records for every ledger movement) cannot be fully demonstrated by this snapshot. Coverage is measured for the code that exists; it must not be described as 70% coverage of a separate domain layer because no separate domain assembly exists yet.
+- Biller adapter abstraction and adapters for ElectroCo, AquaCo, and TopUpNet.
+- Docker Compose infrastructure for the API, PostgreSQL, RabbitMQ, and mock billers.
+- API and RabbitMQ health checks.
+- RabbitMQ publishing and consumer infrastructure, including durable queues, publisher confirmations, acknowledgements, and dead-letter queues.
+- Notification payment-event publishing and notification consumption.
+- Asynchronous reconciliation message publishing and consumption.
+- Synchronous and asynchronous reconciliation API endpoints.
+- Automated tests and GitHub Actions CI workflow.
+
+### Known limitations
+
+- The complete Accounts/Wallet/Ledger and Payment Processing business flows are not included in this repository snapshot.
+- Reconciliation currently uses `EmptyPaymentRecordSource`, so it does not yet compare settlement files against real persisted payment records.
+- Reconciliation reports are stored in memory and are not persistent across application restarts.
+- Notification delivery currently uses a logging sender rather than production SMS or push providers.
+- Payment-event integration must be verified against the final Payment module and agreed team event contracts.
+- Admin reconciliation endpoints still require the agreed authentication and authorization integration.
+- NFRs that depend on missing business modules, including duplicate-charge prevention, payment throughput, ledger auditing, and fee-rounding acceptance tests, cannot be claimed as fully verified by this snapshot.
+
+Coverage results apply only to the code included in the measured test run. They must not be represented as coverage of business modules that are not present.
