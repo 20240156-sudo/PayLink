@@ -231,6 +231,14 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("wallet", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("a0000000-0000-0000-0000-000000000001"),
+                            Currency = "EGP",
+                            OwnerType = "Platform"
+                        });
                 });
 
             modelBuilder.Entity("PayLink.Wallet.Infrastructure.AuditLogEntry", b =>

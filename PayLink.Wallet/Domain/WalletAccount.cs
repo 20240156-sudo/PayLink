@@ -78,6 +78,43 @@ public class WalletAccount
         return commission;
     }
 
+    // Platform wallet only: the fee of a settled payment becomes income
+    public bool RecordFeeIncome(decimal feeAmount, string operationId, string? paymentReference = null)
+    {
+        EnsurePlatformWallet();
+
+        if (feeAmount <= 0m)
+            return false;
+
+        // same operationId already recorded -> do nothing
+        if (HasEntry(LedgerEntryType.FeeIncome, operationId))
+            return false;
+
+        Add(LedgerEntryType.FeeIncome, BalanceBucket.Available, EntryDirection.Credit, feeAmount, operationId, paymentReference);
+        return true;
+    }
+
+    // Platform wallet only: the agent's commission is paid out of the fee income
+    public bool PayOutCommission(decimal commission, string operationId, string? paymentReference = null)
+    {
+        EnsurePlatformWallet();
+
+        if (commission <= 0m)
+            return false;
+
+        if (HasEntry(LedgerEntryType.AgentCommission, operationId))
+            return false;
+
+        Add(LedgerEntryType.AgentCommission, BalanceBucket.Available, EntryDirection.Debit, commission, operationId, paymentReference);
+        return true;
+    }
+
+    private void EnsurePlatformWallet()
+    {
+        if (OwnerType != WalletOwnerType.Platform)
+            throw new InvalidOperationException("Only the platform wallet can record fee income or pay commissions.");
+    }
+
     private void Add(LedgerEntryType type, BalanceBucket bucket, EntryDirection direction,
         decimal amount, string operationId, string? paymentReference)
     {

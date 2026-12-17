@@ -71,9 +71,12 @@ public class EfWalletGateway : IWalletPaymentGateway
         return new ReleaseResult(alreadyReleased ? ReleaseStatus.AlreadyReleased : ReleaseStatus.NothingHeld, false);
     }
 
-    // Note: request.FeeAmount is not used yet. Recording the fee as platform income comes in a later step.
+    // The customer's held money leaves the wallet; the fee part of it becomes platform income (same transaction).
     public async Task<SettleResult> SettleHoldAsync(SettleRequest request)
     {
+        if (request.FeeAmount < 0m)
+            throw new ArgumentOutOfRangeException(nameof(request), "FeeAmount cannot be negative.");
+
         await using var tx = await _db.Database.BeginTransactionAsync();
 
         var wallet = await LoadByHoldAsync(request.OperationId);
@@ -82,6 +85,10 @@ public class EfWalletGateway : IWalletPaymentGateway
 
         if (wallet.Settle(request.OperationId, request.PaymentReference))
         {
+            // lock order is always: owner wallet first, platform wallet last (so two payments can never deadlock)
+            var platform = await LoadPlatformWalletAsync();
+            platform.RecordFeeIncome(request.FeeAmount, request.OperationId, request.PaymentReference);
+
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return new SettleResult(SettleStatus.Settled);
@@ -93,6 +100,7 @@ public class EfWalletGateway : IWalletPaymentGateway
         return new SettleResult(alreadySettled ? SettleStatus.AlreadySettled : SettleStatus.NothingHeld);
     }
 
+    // The agent receives the commission; the platform pays it out of its fee income (same transaction).
     public async Task<CommissionResult> CreditCommissionAsync(CommissionRequest request)
     {
         var agentWalletId = await _db.Wallets
@@ -119,10 +127,17 @@ public class EfWalletGateway : IWalletPaymentGateway
         if (amount == 0m)
             return new CommissionResult(CommissionStatus.NoCommission, 0m);
 
+        var platform = await LoadPlatformWalletAsync();
+        platform.PayOutCommission(amount, request.OperationId, request.PaymentReference);
+
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         return new CommissionResult(CommissionStatus.Credited, amount);
     }
+
+    private async Task<WalletAccount> LoadPlatformWalletAsync()
+        => await LoadLockedAsync(PlatformWallet.Id)
+            ?? throw new InvalidOperationException("The platform wallet is missing. Apply the database migrations.");
 
     // finds the wallet that holds this payment's money (via the Hold ledger line), then locks and loads it
     private async Task<WalletAccount?> LoadByHoldAsync(string holdOperationId)

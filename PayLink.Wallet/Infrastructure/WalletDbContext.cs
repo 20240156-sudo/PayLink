@@ -35,6 +35,7 @@ public class WalletDbContext : DbContext
             b.HasOne<Customer>().WithOne().HasForeignKey<WalletAccount>(w => w.CustomerId);
             b.HasOne<Agent>().WithOne().HasForeignKey<WalletAccount>(w => w.AgentId);
             b.Navigation(w => w.Entries).HasField("_entries").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasData(new WalletAccount { Id = PlatformWallet.Id, OwnerType = WalletOwnerType.Platform });
         });
 
         modelBuilder.Entity<LedgerEntry>(b =>
