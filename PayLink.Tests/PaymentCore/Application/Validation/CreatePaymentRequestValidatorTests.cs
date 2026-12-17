@@ -55,6 +55,57 @@ public class CreatePaymentRequestValidatorTests
 
         Assert.Equal("INVALID_CUSTOMER_CONTACT", result?.Code);
     }
+    [Fact]
+    public void Validate_WithNullRequest_ShouldReturnError()
+    {
+        var result = CreatePaymentRequestValidator.Validate(null!);
+
+        Assert.Equal("INVALID_REQUEST", result?.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Validate_WithInvalidBillerCode_ShouldReturnError(string billerCode)
+    {
+        var request = ValidRequest() with { BillerCode = billerCode };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_BILLER", result?.Code);
+    }
+
+    [Fact]
+    public void Validate_WithWhitespaceCustomerContact_ShouldReturnError()
+    {
+        var request = ValidRequest() with { CustomerContact = "   " };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_CUSTOMER_CONTACT", result?.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("USDT")]
+    public void Validate_WithInvalidCurrencyLength_ShouldReturnError(string currency)
+    {
+        var request = ValidRequest() with { Currency = currency };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_CURRENCY", result?.Code);
+    }
+
+    [Fact]
+    public void Validate_WithNullBillerParameters_ShouldReturnError()
+    {
+        var request = ValidRequest() with { BillerParameters = null! };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_PARAMETERS", result?.Code);
+    }
 
     private static CreatePaymentRequest ValidRequest()
     {
