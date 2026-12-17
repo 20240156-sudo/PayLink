@@ -1,10 +1,10 @@
-
 using PayLink.API.PaymentCore.Application;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Infrastructure;
 using PayLink.API.Messaging;
 using PayLink.API.Billers;
+using PayLink.API.WalletApi;
 using PayLink.API.Notifications;
 using PayLink.API.Reconciliation;
 
@@ -29,6 +29,9 @@ builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
 // Part C: Billers.
 builder.Services.AddBillers(builder.Configuration);
 
+// Part B: Wallet module (accounts, wallet, fees, fraud, catalog) and its endpoints.
+builder.Services.AddWalletApi(builder.Configuration);
+
 // Part D: Notifications, messaging and reconciliation.
 builder.Services.AddNotifications(builder.Configuration);
 builder.Services.AddMessaging(builder.Configuration);
@@ -41,6 +44,9 @@ app.MapOpenApi();
 
 // Part C: Biller endpoints.
 app.MapBillerEndpoints();
+
+// Part B: auth, wallet and catalog endpoints.
+app.MapWalletEndpoints();
 
 // Health check.
 app.MapGet("/health", () =>

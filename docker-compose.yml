@@ -2,8 +2,8 @@ services:
   api:
     image: paylink-api:${IMAGE_TAG:-latest}
     build:
-      context: ./PayLink.API
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: PayLink.API/Dockerfile
     container_name: paylink-api
     ports:
       - "5087:8080"

@@ -1,13 +1,9 @@
-
-# Build stage
+# Build stage (build context = repository root, so PayLink.Wallet is visible)
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY ["PayLink.API.csproj", "./"]
-RUN dotnet restore "PayLink.API.csproj"
-
 COPY . .
-RUN dotnet publish "PayLink.API.csproj" -c Release -o /app/publish
+RUN dotnet publish "PayLink.API/PayLink.API.csproj" -c Release -o /app/publish
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
