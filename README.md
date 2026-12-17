@@ -31,6 +31,10 @@ curl http://localhost:5087/health
 curl http://localhost:5087/health/rabbitmq
 ```
 
+5. Verify the generated OpenAPI document:
+
+   `http://localhost:5087/openapi/v1.json`
+
 The mock biller control endpoint is available at `http://localhost:5100/control`. For example:
 
 ```bash
@@ -67,6 +71,7 @@ The GitHub Actions workflow runs formatting checks, a static floating-point decl
 - Biller adapter abstraction and adapters for ElectroCo, AquaCo, and TopUpNet.
 - Docker Compose infrastructure for the API, PostgreSQL, RabbitMQ, and mock billers.
 - API and RabbitMQ health checks.
+- OpenAPI 3.1.1 document exposed at `/openapi/v1.json`.
 - RabbitMQ publishing and consumer infrastructure, including durable queues, publisher confirmations, acknowledgements, and dead-letter queues.
 - Notification payment-event publishing and notification consumption.
 - Asynchronous reconciliation message publishing and consumption.
