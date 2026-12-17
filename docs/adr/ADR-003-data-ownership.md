@@ -111,3 +111,12 @@ All modules use one PostgreSQL database, but each module is responsible for its 
 - Logical ownership is defined by this ADR.
 - The current architecture uses a shared PostgreSQL database.
 - Separate databases or schemas for individual modules are not currently required.
+### Current Repository Scope
+
+The ownership assignments above describe the target logical architecture defined by the project data model. They do not imply that every listed business module is fully implemented in the current repository snapshot.
+
+The currently available implementation includes Biller Integration, shared PostgreSQL infrastructure, and the implemented messaging and reconciliation components. Some business modules, including Accounts/Wallet/Ledger, Payment Processing, Fees, Refunds, and Promotions, still depend on team integration or completion.
+
+Until those modules are integrated, their ownership assignments remain architectural boundaries rather than evidence of implemented database operations.
+
+The shared database approach is therefore an accepted architectural decision, while enforcement of all ownership rules remains dependent on the completion and integration of the respective modules.
