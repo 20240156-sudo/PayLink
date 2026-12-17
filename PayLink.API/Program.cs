@@ -1,49 +1,79 @@
+
+using PayLink.API.Messaging;
 using PayLink.API.Billers;
+using PayLink.API.Notifications;
+using PayLink.API.Reconciliation;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+// Use Render's assigned port, or 8080 locally.
+var port = Environment.GetEnvironmentVariable("PORT") ?? "8080";
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+// Register OpenAPI services
 builder.Services.AddOpenApi();
 
-// Part C: registers all billers, the factory and the retry runner (see PayLink.API/Billers).
+// Part C: Register billers, factory and retry runner.
 builder.Services.AddBillers(builder.Configuration);
+
+// Part D: Payment observers and notifications.
+builder.Services.AddNotifications(builder.Configuration);
+
+// Part D: Register RabbitMQ messaging services.
+builder.Services.AddMessaging(builder.Configuration);
+builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+// Configure OpenAPI endpoint
+app.MapOpenApi();
 
-app.UseHttpsRedirection();
-
-// Part C: biller endpoints (TopUpNet callback, biller payment status).
+// Part C: Biller endpoints
 app.MapBillerEndpoints();
 
-var summaries = new[]
+// Part D: Health Check Endpoint
+app.MapGet("/health", () =>
 {
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast = Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
+    return Results.Ok(new
+    {
+        status = "Healthy",
+        service = "PayLink.API"
+    });
 })
-.WithName("GetWeatherForecast");
+.WithName("HealthCheck")
+.WithTags("Health");
 
+// Part D: RabbitMQ connection health check
+app.MapGet("/health/rabbitmq", async (
+    RabbitMqConnection connection,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var rabbitConnection = await connection.GetConnectionAsync(
+            cancellationToken);
+
+        if (!rabbitConnection.IsOpen)
+            return Results.StatusCode(503);
+
+        return Results.Ok(new
+        {
+            status = "Healthy",
+            service = "RabbitMQ",
+            connected = true
+        });
+    }
+    catch
+    {
+        return Results.Problem(
+            title: "RabbitMQ connection failed",
+            statusCode: 503);
+    }
+})
+.WithName("RabbitMqHealthCheck")
+.WithTags("Health");
+app.MapReconciliationEndpoints();
 app.Run();
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+public partial class Program { }
