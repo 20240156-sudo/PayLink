@@ -54,7 +54,7 @@ jobs:
           retention-days: 7
 
       - name: Build API Docker Image
-        run: docker build -t paylink-api:ci ./PayLink.API
+        run: docker build -f PayLink.API/Dockerfile -t paylink-api:ci .
 
       - name: Build Mock Billers Docker Image
         run: docker build -t paylink-mockbillers:ci ./PayLink.MockBillers
