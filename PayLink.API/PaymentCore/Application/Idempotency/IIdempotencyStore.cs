@@ -19,4 +19,10 @@ public interface IIdempotencyStore
     {
         return Task.CompletedTask;
     }
+
+    Task AttachPaymentAsync(string key, Guid paymentId, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    Task UpdateCompletedResponseAsync(string key, Guid paymentId, int statusCode, string responseBody, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }

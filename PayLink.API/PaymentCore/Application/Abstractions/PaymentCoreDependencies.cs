@@ -1,32 +1,33 @@
 namespace PayLink.API.PaymentCore.Application.Abstractions;
 
-// Fraud - owned by Teammate B
+// Application-facing ports. Infrastructure adapters translate these contracts to the
+// actual contracts owned by PayLink.Wallet (Part B) and PayLink.API.Billers (Part C).
 public interface IPaymentFraudChecker
 {
     Task<FraudCheckResult> EvaluateAsync(
         Guid customerId,
+        string paymentReference,
+        string billerCode,
         decimal amount,
+        IReadOnlyDictionary<string, string> parameters,
         CancellationToken cancellationToken = default);
+
+    Task ReleaseReservationAsync(string paymentReference, CancellationToken cancellationToken = default);
 }
 
-public record FraudCheckResult(
-    bool IsApproved,
-    string? Reason = null);
+public sealed record FraudCheckResult(bool IsApproved, string? Reason = null);
 
-// Fees - owned by Teammate B
 public interface IPaymentFeeCalculator
 {
     Task<FeeCalculationResult> CalculateAsync(
         string billerCode,
         decimal amount,
+        IReadOnlyDictionary<string, string> parameters,
         CancellationToken cancellationToken = default);
 }
 
-public record FeeCalculationResult(
-    decimal FeeAmount,
-    decimal TotalAmount);
+public sealed record FeeCalculationResult(decimal FeeAmount, decimal TotalAmount);
 
-// Wallet - owned by Teammate B
 public interface IWalletPaymentGateway
 {
     Task<WalletOperationResult> HoldFundsAsync(
@@ -42,38 +43,30 @@ public interface IWalletPaymentGateway
 
     Task<WalletOperationResult> SettleFundsAsync(
         Guid paymentId,
+        decimal feeAmount,
         CancellationToken cancellationToken = default);
 }
 
-public record WalletOperationResult(
-    bool Succeeded,
-    string? ErrorCode = null,
-    string? ErrorMessage = null);
+public sealed record WalletOperationResult(bool Succeeded, string? ErrorCode = null, string? ErrorMessage = null);
 
-// Biller - owned by Teammate C
+// Stable Part-A port; the implementation routes through Part-C's adapter factory.
 public interface IBillerGateway
 {
-    Task<BillerPaymentResult> PayAsync(
-        BillerPaymentRequest request,
-        CancellationToken cancellationToken = default);
+    Task ValidateAsync(string billerCode, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken = default);
+    Task<BillerPaymentResult> PayAsync(BillerPaymentRequest request, CancellationToken cancellationToken = default);
+    Task<BillerPaymentResult> CheckStatusAsync(string billerCode, string paymentReference, CancellationToken cancellationToken = default);
 }
 
-public record BillerPaymentRequest(
+public sealed record BillerPaymentRequest(
     Guid PaymentId,
     string BillerCode,
     decimal Amount,
     string Currency,
     IReadOnlyDictionary<string, string> Parameters);
 
-public enum BillerPaymentStatus
-{
-    Completed,
-    Refused,
-    Pending,
-    Timeout
-}
+public enum BillerPaymentStatus { Completed, Refused, Pending, Timeout }
 
-public record BillerPaymentResult(
+public sealed record BillerPaymentResult(
     BillerPaymentStatus Status,
     string? BillerReference = null,
     string? RefusalReason = null);

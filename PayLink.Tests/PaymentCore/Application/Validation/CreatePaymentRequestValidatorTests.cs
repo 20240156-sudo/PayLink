@@ -1,5 +1,6 @@
 using PayLink.API.PaymentCore.Application.Contracts;
 using PayLink.API.PaymentCore.Application.Validation;
+using Xunit;
 
 namespace PayLink.Tests.PaymentCore.Application.Validation;
 
@@ -8,12 +9,7 @@ public class CreatePaymentRequestValidatorTests
     [Fact]
     public void Validate_WithValidRequest_ShouldReturnNull()
     {
-        var request = new CreatePaymentRequest(
-            Guid.NewGuid(),
-            "ELECTRICITY",
-            200m,
-            "EGP",
-            new Dictionary<string, string>());
+        var request = ValidRequest();
 
         var result = CreatePaymentRequestValidator.Validate(request);
 
@@ -23,12 +19,7 @@ public class CreatePaymentRequestValidatorTests
     [Fact]
     public void Validate_WithInvalidAmount_ShouldReturnError()
     {
-        var request = new CreatePaymentRequest(
-            Guid.NewGuid(),
-            "ELECTRICITY",
-            0m,
-            "EGP",
-            new Dictionary<string, string>());
+        var request = ValidRequest() with { Amount = 0m };
 
         var result = CreatePaymentRequestValidator.Validate(request);
 
@@ -38,12 +29,7 @@ public class CreatePaymentRequestValidatorTests
     [Fact]
     public void Validate_WithEmptyCustomerId_ShouldReturnError()
     {
-        var request = new CreatePaymentRequest(
-            Guid.Empty,
-            "ELECTRICITY",
-            200m,
-            "EGP",
-            new Dictionary<string, string>());
+        var request = ValidRequest() with { CustomerId = Guid.Empty };
 
         var result = CreatePaymentRequestValidator.Validate(request);
 
@@ -53,15 +39,33 @@ public class CreatePaymentRequestValidatorTests
     [Fact]
     public void Validate_WithInvalidCurrency_ShouldReturnError()
     {
-        var request = new CreatePaymentRequest(
-            Guid.NewGuid(),
-            "ELECTRICITY",
-            200m,
-            "EG",
-            new Dictionary<string, string>());
+        var request = ValidRequest() with { Currency = "EG" };
 
         var result = CreatePaymentRequestValidator.Validate(request);
 
         Assert.Equal("INVALID_CURRENCY", result?.Code);
+    }
+
+    [Fact]
+    public void Validate_WithEmptyCustomerContact_ShouldReturnError()
+    {
+        var request = ValidRequest() with { CustomerContact = "" };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_CUSTOMER_CONTACT", result?.Code);
+    }
+
+    private static CreatePaymentRequest ValidRequest()
+    {
+        return new CreatePaymentRequest(
+            Guid.NewGuid(),
+            "ELECTRICITY",
+            200m,
+            "EGP",
+            new Dictionary<string, string>())
+        {
+            CustomerContact = "test@example.com"
+        };
     }
 }

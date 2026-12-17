@@ -4,6 +4,9 @@ using PayLink.API.PaymentCore.Application.Contracts;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Application.Validation;
 using PayLink.API.PaymentCore.Domain;
+using PayLink.API.Notifications;
+using PayLink.API.PaymentCore.Infrastructure;
+using PayLink.API.PaymentCore.Infrastructure.Integration;
 
 namespace PayLink.API.PaymentCore.Application;
 
@@ -15,6 +18,8 @@ public class PaymentOrchestrator
     private readonly IPaymentFeeCalculator _feeCalculator;
     private readonly IWalletPaymentGateway _wallet;
     private readonly IBillerGateway _biller;
+    private readonly IPaymentEventPublisher _eventPublisher;
+    private readonly UnknownPaymentReconciliationQueue? _reconciliationQueue;
 
     public PaymentOrchestrator(
         IPaymentRepository repository,
@@ -22,7 +27,9 @@ public class PaymentOrchestrator
         IPaymentFraudChecker fraudChecker,
         IPaymentFeeCalculator feeCalculator,
         IWalletPaymentGateway wallet,
-        IBillerGateway biller)
+        IBillerGateway biller,
+        IPaymentEventPublisher eventPublisher,
+        UnknownPaymentReconciliationQueue? reconciliationQueue = null)
     {
         _repository = repository;
         _idempotency = idempotency;
@@ -30,6 +37,8 @@ public class PaymentOrchestrator
         _feeCalculator = feeCalculator;
         _wallet = wallet;
         _biller = biller;
+        _eventPublisher = eventPublisher;
+        _reconciliationQueue = reconciliationQueue;
     }
 
     public async Task<PaymentOrchestrationResult> CreatePaymentAsync(
@@ -96,6 +105,17 @@ public class PaymentOrchestrator
                     "Could not retrieve the original payment response."));
         }
 
+        // Resolve the catalog service and real Part-C adapter before reserving money.
+        try
+        {
+            await _biller.ValidateAsync(request.BillerCode, request.BillerParameters, cancellationToken);
+        }
+        catch (Exception)
+        {
+            await AbandonKeyAsync(idempotencyKey, request);
+            return Failure(new PaymentError("BILLER_NOT_CONFIGURED", "The biller or its required subscriber parameters are not configured."));
+        }
+
         // 3. Fraud and fee checks.
         FraudCheckResult fraud;
         FeeCalculationResult fees;
@@ -104,7 +124,10 @@ public class PaymentOrchestrator
         {
             fraud = await _fraudChecker.EvaluateAsync(
                 request.CustomerId,
+                idempotencyKey,
+                request.BillerCode,
                 request.Amount,
+                request.BillerParameters,
                 cancellationToken);
 
             if (!fraud.IsApproved)
@@ -119,11 +142,13 @@ public class PaymentOrchestrator
             fees = await _feeCalculator.CalculateAsync(
                 request.BillerCode,
                 request.Amount,
+                request.BillerParameters,
                 cancellationToken);
 
-            if (fees.FeeAmount < 0 ||
+            if (fees.FeeAmount < 0 || fees.TotalAmount < request.Amount ||
                 fees.TotalAmount != request.Amount + fees.FeeAmount)
             {
+                await _fraudChecker.ReleaseReservationAsync(idempotencyKey, CancellationToken.None);
                 await AbandonKeyAsync(idempotencyKey, request);
 
                 return Failure(new PaymentError(
@@ -133,11 +158,13 @@ public class PaymentOrchestrator
         }
         catch (OperationCanceledException)
         {
+            await _fraudChecker.ReleaseReservationAsync(idempotencyKey, CancellationToken.None);
             await AbandonKeyAsync(idempotencyKey, request);
             throw;
         }
         catch (Exception)
         {
+            await _fraudChecker.ReleaseReservationAsync(idempotencyKey, CancellationToken.None);
             await AbandonKeyAsync(idempotencyKey, request);
 
             return Failure(new PaymentError(
@@ -148,11 +175,15 @@ public class PaymentOrchestrator
         // 4. Create and persist payment.
         var payment = new Payment(
             request.Amount,
-            request.Currency);
+            request.Currency,
+            request.CustomerId,
+            fees.FeeAmount,
+            request.CustomerContact,
+            request.BillerCode,
+            idempotencyKey);
 
-        await _repository.AddAsync(
-            payment,
-            cancellationToken);
+        await _repository.AddAsync(payment, cancellationToken);
+        await _idempotency.AttachPaymentAsync(idempotencyKey, payment.Id, CancellationToken.None);
 
         // 5. Hold wallet funds.
         WalletOperationResult hold;
@@ -192,6 +223,7 @@ public class PaymentOrchestrator
 
         if (!hold.Succeeded)
         {
+            await _fraudChecker.ReleaseReservationAsync(idempotencyKey, CancellationToken.None);
             payment.TransitionTo(PaymentStatus.Rejected);
 
             await SaveCriticalStateAsync(payment);
@@ -218,6 +250,7 @@ public class PaymentOrchestrator
 
         // 7. Send payment to biller.
         payment.TransitionTo(PaymentStatus.SentToBiller);
+        payment.MarkBillerSubmitted();
 
         await SaveCriticalStateAsync(payment);
 
@@ -242,10 +275,11 @@ public class PaymentOrchestrator
 
             await SaveCriticalStateAsync(payment);
 
+            _reconciliationQueue?.Enqueue(request.BillerCode, payment.Id.ToString("D"));
             var unknownResult = Failure(
                 new PaymentError(
                     "BILLER_UNKNOWN",
-                    "Biller outcome is unknown. Funds remain held."),
+                    "Biller outcome is unknown. Funds remain held; status reconciliation has been queued."),
                 payment);
 
             await CompleteIdempotencyAsync(
@@ -270,6 +304,7 @@ public class PaymentOrchestrator
                     {
                         settlement = await _wallet.SettleFundsAsync(
                             payment.Id,
+                            payment.FeeAmount,
                             cancellationToken);
                     }
                     catch (Exception)
@@ -283,6 +318,7 @@ public class PaymentOrchestrator
                     if (!settlement.Succeeded)
                     {
                         payment.TransitionTo(PaymentStatus.Unknown);
+                        _reconciliationQueue?.Enqueue(request.BillerCode, payment.Id.ToString("D"));
 
                         await SaveCriticalStateAsync(payment);
 
@@ -306,45 +342,38 @@ public class PaymentOrchestrator
 
             case BillerPaymentStatus.Refused:
                 {
-                    payment.TransitionTo(PaymentStatus.Failed);
-
+                    // Keep the payment recoverable as Unknown until the wallet confirms release.
+                    payment.TransitionTo(PaymentStatus.Unknown);
                     await SaveCriticalStateAsync(payment);
 
                     WalletOperationResult release;
-
                     try
                     {
-                        release = await _wallet.ReleaseFundsAsync(
-                            payment.Id,
-                            cancellationToken);
+                        release = await _wallet.ReleaseFundsAsync(payment.Id, CancellationToken.None);
                     }
                     catch (Exception)
                     {
-                        release = new WalletOperationResult(
-                            false,
-                            "RELEASE_UNKNOWN",
-                            "Fund release could not be confirmed.");
+                        release = new WalletOperationResult(false, "RELEASE_UNKNOWN", "Fund release could not be confirmed.");
                     }
 
                     if (release.Succeeded)
                     {
+                        await _fraudChecker.ReleaseReservationAsync(idempotencyKey, CancellationToken.None);
+                        payment.TransitionTo(PaymentStatus.Failed);
                         payment.TransitionTo(PaymentStatus.Refunded);
-
                         await SaveCriticalStateAsync(payment);
+                    }
+                    else
+                    {
+                        _reconciliationQueue?.Enqueue(request.BillerCode, payment.Id.ToString("D"));
                     }
 
                     result = Failure(
-                        new PaymentError(
+                        new PaymentError(release.Succeeded ? "BILLER_REFUSED" : "RELEASE_FAILED",
                             release.Succeeded
-                                ? "BILLER_REFUSED"
-                                : "RELEASE_FAILED",
-                            release.Succeeded
-                                ? billerResult.RefusalReason
-                                    ?? "Biller refused payment. Funds released."
-                                : "Biller refused payment, but fund release "
-                                    + "could not be confirmed."),
+                                ? billerResult.RefusalReason ?? "Biller refused payment. Funds released."
+                                : "Biller refused payment, but fund release could not be confirmed; reconciliation is required."),
                         payment);
-
                     break;
                 }
 
@@ -356,22 +385,55 @@ public class PaymentOrchestrator
 
                     await SaveCriticalStateAsync(payment);
 
+                    _reconciliationQueue?.Enqueue(request.BillerCode, payment.Id.ToString("D"));
                     result = Failure(
                         new PaymentError(
                             "BILLER_UNKNOWN",
-                            "Biller outcome is pending or unknown. "
-                            + "Funds remain held."),
+                            "Biller outcome is pending or unknown. Funds remain held; status reconciliation has been queued."),
                         payment);
 
                     break;
                 }
         }
 
-        await CompleteIdempotencyAsync(
-            idempotencyKey,
-            request,
-            payment,
-            result);
+        await CompleteIdempotencyAsync(idempotencyKey, request, payment, result);
+
+        var persistedPayment = await _repository.GetByIdAsync(payment.Id, CancellationToken.None);
+        var resolvedConcurrently = persistedPayment is not null && persistedPayment.Status != payment.Status;
+        if (persistedPayment is not null)
+        {
+            payment = persistedPayment;
+            if (payment.Status == PaymentStatus.Completed)
+                result = Success(payment);
+            else if (payment.Status == PaymentStatus.Refunded)
+                result = Failure(new PaymentError("BILLER_REFUSED", "Biller refused payment and wallet funds were released."), payment);
+        }
+
+        if (!resolvedConcurrently && (payment.Status is PaymentStatus.Completed or PaymentStatus.Refunded))
+        {
+            var outcome = payment.Status == PaymentStatus.Completed
+                ? PaymentOutcome.Completed
+                : PaymentOutcome.Failed;
+
+            var reason = payment.Status == PaymentStatus.Refunded
+                ? billerResult.RefusalReason ?? "Biller refused payment."
+                : null;
+
+            try
+            {
+                await _eventPublisher.PublishAsync(
+                    new PaymentFinished(
+                        payment.Id.ToString(),
+                        request.CustomerContact,
+                        outcome,
+                        reason),
+                    CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // Notification failure must not change the payment result.
+            }
+        }
 
         return result;
     }
@@ -380,9 +442,15 @@ public class PaymentOrchestrator
     {
         // Critical state persistence must not be abandoned
         // because the original HTTP request was cancelled.
-        await _repository.UpdateAsync(
-            payment,
-            CancellationToken.None);
+        try
+        {
+            await _repository.UpdateAsync(payment, CancellationToken.None);
+        }
+        catch (PaymentAlreadyFinalizedException)
+        {
+            // A biller callback may have finalized the payment while this request was in flight.
+            // The persisted final state is reloaded before the response is returned.
+        }
     }
 
     private async Task AbandonKeyAsync(

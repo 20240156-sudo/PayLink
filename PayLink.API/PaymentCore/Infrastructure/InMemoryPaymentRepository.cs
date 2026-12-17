@@ -44,6 +44,28 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
         return Task.CompletedTask;
     }
 
+
+    public Task<IReadOnlyList<Payment>> GetByBillerAndDayAsync(string billerCode, DateOnly day, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        IReadOnlyList<Payment> matches = _payments.Values
+            .Where(p => string.Equals(p.BillerCode, billerCode, StringComparison.OrdinalIgnoreCase) && p.CreatedAt >= start && p.CreatedAt < end)
+            .ToList();
+        return Task.FromResult(matches);
+    }
+
+
+    public Task<IReadOnlyList<Payment>> GetUnknownBillerPaymentsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<Payment> matches = _payments.Values
+            .Where(p => p.Status == PaymentStatus.Unknown && p.BillerSubmitted)
+            .ToList();
+        return Task.FromResult(matches);
+    }
+
     public Task<Payment?> GetByIdAsync(
         Guid paymentId,
         CancellationToken cancellationToken = default)

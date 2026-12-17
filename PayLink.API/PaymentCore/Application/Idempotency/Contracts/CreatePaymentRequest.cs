@@ -6,4 +6,7 @@ public record CreatePaymentRequest(
     decimal Amount,
     string Currency,
     IReadOnlyDictionary<string, string> BillerParameters
-);
+)
+{
+    public string CustomerContact { get; init; } = string.Empty;
+}

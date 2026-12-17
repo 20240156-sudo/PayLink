@@ -1,72 +1,90 @@
-# PayLink - Pay a Bill Demo
+# Pay a Bill – End-to-End Demo (Part A)
 
-## Objective
-Demonstrate the Payment Core payment lifecycle through the REST API.
+## Start the integrated application
 
-## Endpoint
-POST /api/payments
+From the repository root:
 
-## Headers
-Content-Type: application/json
-Idempotency-Key: demo-payment-001
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
 
-## Request
+The API applies Part B's EF Core migrations and initializes the Part A payment/idempotency tables on startup.
+
+- API: `http://localhost:5087`
+- OpenAPI: `http://localhost:5087/openapi/v1.json`
+- Mock billers: `http://localhost:5100`
+
+## 1. Register a customer
+
+`POST /api/auth/register`
+
+```json
 {
-  "customerId": "11111111-1111-1111-1111-111111111111",
-  "billerCode": "TEST_BILLER",
+  "name": "Demo Customer",
+  "phoneNumber": "01012345678",
+  "password": "demo123456"
+}
+```
+
+Copy `customerId` from the response.
+
+## 2. Add wallet funds
+
+`POST /api/wallet/{customerId}/top-up`
+
+```json
+{
+  "amount": 500,
+  "operationId": "demo-topup-001"
+}
+```
+
+## 3. Pay an ElectroCo bill
+
+`POST /api/payments`
+
+Header: `Idempotency-Key: demo-electroco-payment-001`
+
+```json
+{
+  "customerId": "<customerId-from-registration>",
+  "billerCode": "ELECTROCO",
   "amount": 100,
   "currency": "EGP",
+  "customerContact": "+201012345678",
   "billerParameters": {
-    "accountNumber": "123456789"
+    "meterNumber": "METER-12345"
   }
 }
+```
 
-## Demo Scenarios
+Expected result with the mock in `normal` mode: payment `Completed`, wallet hold settled, and the configured Electricity fee credited to the platform wallet.
 
-### 1. Successful Payment
-Expected status: Completed
-- Fraud check passes.
-- Fees are calculated.
-- Wallet holds funds.
-- Biller confirms payment.
-- Wallet settles funds.
+## 4. Verify persistence and idempotency
 
-### 2. Biller Refusal
-Expected status: Refunded (if release succeeds).
-- Wallet holds funds.
-- Biller refuses payment.
-- Wallet releases funds.
+- Repeat the exact request with the same `Idempotency-Key`: the original response is returned with `IsReplay=true` and no second biller Pay call.
+- Reuse the key with a different payload: the API returns `409 IDEMPOTENCY_CONFLICT`.
+- Query `GET /api/payments/{paymentId}` to read the persisted status.
 
-### 3. Biller Timeout
-Expected status: Unknown.
-- Wallet holds funds.
-- Biller outcome is not confirmed.
-- Funds are not automatically released.
+## 5. Demonstrate refusal and refund (Hard Case 3)
 
-### 4. Idempotency
-Send the same request twice with the same key.
-Expected:
-- One payment is created.
-- The original response is replayed.
+Set the mock to refuse:
 
-### 5. Idempotency Conflict
-Send a different request with the same key.
-Expected:
-- HTTP 409 Conflict.
-- No duplicate payment.
+`POST http://localhost:5100/control/electroco/refuse`
 
-## Payment Status
-GET /api/payments/{paymentId}
+Submit another payment using a new idempotency key. Expected result: the biller refuses, Part B's wallet release operation runs, and the payment becomes `Refunded` only after the wallet confirms release.
 
-Expected:
-- 200 OK when payment exists.
-- 404 Not Found when payment does not exist.
+Reset the mock:
 
-## Notes
-The demo requires registered implementations of:
-- IPaymentFraudChecker
-- IPaymentFeeCalculator
-- IWalletPaymentGateway
-- IBillerGateway
+`POST http://localhost:5100/control/electroco/normal`
 
-In-memory repositories are for development only.
+## 6. Demonstrate timeout / unknown outcome
+
+Set the mock to silent:
+
+`POST http://localhost:5100/control/electroco/silent`
+
+Submit a payment. Expected result: API returns `202`, payment remains `Unknown`, held funds are not released, and a background worker performs status-only requery at the configured offsets. It never repeats the financial Pay request.
+
+Reset the mock to `normal` after the demonstration.
