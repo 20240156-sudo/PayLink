@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using PayLink.API.Messaging;
 
 namespace PayLink.API.Reconciliation;
@@ -52,9 +53,18 @@ public static class ReconciliationEndpoints
         .WithName("ReconcileAsync")
         .WithTags("Admin");
 
-        app.MapGet("/api/admin/reconciliation/reports/{id:guid}", (Guid id, ReportStore store) =>
-            store.Find(id) is { } report ? Results.Ok(report) : Results.NotFound())
-        .WithName("ReconciliationReport")
-        .WithTags("Admin");
+        app.MapGet("/api/admin/reconciliation/reports/{id:guid}", async (
+    Guid id,
+    [FromServices] IReconciliationReportStore store,
+    CancellationToken ct) =>
+{
+    var report = await store.FindAsync(id, ct);
+
+    return report is not null
+        ? Results.Ok(report)
+        : Results.NotFound();
+})
+.WithName("ReconciliationReport")
+.WithTags("Admin");
     }
 }

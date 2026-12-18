@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 
 namespace PayLink.API.PaymentCore.Infrastructure.Persistence;
@@ -6,6 +7,8 @@ public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> 
 {
     public DbSet<PaymentRow> Payments => Set<PaymentRow>();
     public DbSet<IdempotencyRow> IdempotencyRecords => Set<IdempotencyRow>();
+    public DbSet<NotificationDeliveryRow> NotificationDeliveries => Set<NotificationDeliveryRow>();
+    public DbSet<ReconciliationReportRow> ReconciliationReports => Set<ReconciliationReportRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +37,27 @@ public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> 
             b.Property(x => x.ResponseBody).HasColumnType("text");
             b.HasIndex(x => x.CreatedAt);
         });
+
+        modelBuilder.Entity<NotificationDeliveryRow>(b =>
+        {
+            b.ToTable("notification_delivery");
+            b.HasKey(x => new { x.PaymentReference, x.Channel });
+            b.Property(x => x.PaymentReference).HasMaxLength(150).IsRequired();
+            b.Property(x => x.Channel).HasMaxLength(30).IsRequired();
+            b.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            b.Property(x => x.LastError).HasColumnType("text");
+            b.HasIndex(x => x.UpdatedAt);
+        });
+
+        modelBuilder.Entity<ReconciliationReportRow>(b =>
+        {
+            b.ToTable("reconciliation_report");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.BillerCode).HasMaxLength(30).IsRequired();
+            b.Property(x => x.DifferencesJson).HasColumnType("text").IsRequired();
+            b.HasIndex(x => new { x.BillerCode, x.Day });
+            b.HasIndex(x => x.CreatedAt);
+        });
     }
 }
 
@@ -60,5 +84,24 @@ public sealed class IdempotencyRow
     public int ResponseStatusCode { get; set; }
     public string ResponseBody { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public sealed class NotificationDeliveryRow
+{
+    public string PaymentReference { get; set; } = string.Empty;
+    public string Channel { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class ReconciliationReportRow
+{
+    public Guid Id { get; set; }
+    public string BillerCode { get; set; } = string.Empty;
+    public DateOnly Day { get; set; }
+    public string DifferencesJson { get; set; } = "[]";
     public DateTime CreatedAt { get; set; }
 }

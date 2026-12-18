@@ -25,8 +25,10 @@ public static class NotificationRegistration
         services.AddSingleton<IPaymentEventPublisher>(
             sp => sp.GetRequiredService<PaymentEventPublisher>());
         services.AddSingleton(sp => new NotificationDispatcher(
-            sp.GetServices<INotificationSender>(), delay,
-            sp.GetRequiredService<ILogger<NotificationDispatcher>>()));
+    sp.GetServices<INotificationSender>(),
+    delay,
+    sp.GetRequiredService<ILogger<NotificationDispatcher>>(),
+    sp.GetRequiredService<IServiceScopeFactory>()));
 
         // "Messaging:Enabled" sends events through RabbitMQ; otherwise they stay in process.
         if (config.GetValue<bool>("Messaging:Enabled"))
