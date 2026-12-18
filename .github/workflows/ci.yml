@@ -76,6 +76,26 @@ jobs:
       - name: Test and Collect Coverage
         run: dotnet test PayLink.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --settings PayLink.Tests/coverlet.runsettings
 
+      - name: Print coverage percentage
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          rows, covered, valid = [], 0, 0
+          for path in sorted(glob.glob("**/TestResults/**/coverage.cobertura.xml", recursive=True)):
+              root = ET.parse(path).getroot()
+              c, v = int(root.get("lines-covered")), int(root.get("lines-valid"))
+              covered, valid = covered + c, valid + v
+              rows.append(f"| {path.split('/')[0]} | {c}/{v} | {100 * c / v:.1f}% |")
+          lines = ["## Line coverage (migrations excluded)", "", "| Test project | Lines | Coverage |", "|---|---|---|", *rows]
+          if valid:
+              lines.append(f"| Total | {covered}/{valid} | {100 * covered / valid:.1f}% |")
+          print("\n".join(lines))
+          open("coverage-summary.md", "w").write("\n".join(lines))
+          PY
+          cat coverage-summary.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Coverage Report
         uses: actions/upload-artifact@v4
         with:
