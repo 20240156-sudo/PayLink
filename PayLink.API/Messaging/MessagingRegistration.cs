@@ -16,10 +16,18 @@ public static class MessagingRegistration
 
         services.AddSingleton<RabbitMqConnection>();
         services.AddSingleton<RabbitMqBus>();
+
+        // Retained for existing tests and in-memory compatibility.
         services.AddSingleton<ReportStore>();
 
         if (configuration.GetValue<bool>("Messaging:Enabled"))
-            services.AddHostedService<ReconciliationConsumer>();
+        {
+            services.AddHostedService<ReconciliationConsumer>(sp =>
+                new ReconciliationConsumer(
+                    sp.GetRequiredService<RabbitMqConnection>(),
+                    sp.GetRequiredService<IServiceScopeFactory>(),
+                    sp.GetRequiredService<ILogger<ReconciliationConsumer>>()));
+        }
 
         return services;
     }

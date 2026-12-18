@@ -34,13 +34,21 @@ if (!string.IsNullOrWhiteSpace(paymentConnection))
             npgsql => npgsql.MigrationsHistoryTable(
                 "__ef_migrations_payment_core")));
 
+    builder.Services.AddScoped<
+        INotificationDeliveryStore,
+        EfNotificationDeliveryStore>();
+
+    builder.Services.AddScoped<
+        IReconciliationReportStore,
+        EfReconciliationReportStore>();
+
     builder.Services.AddScoped<IPaymentRepository, EfPaymentRepository>();
     builder.Services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
     builder.Services.AddScoped<IPaymentRecordSource, EfPaymentRecordSource>();
 }
 else
 {
-    // Supports hosts that do not have PostgreSQL configured.
+    // Keeps non-database unit-test/CI host startup possible.
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
     builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
@@ -49,7 +57,6 @@ else
 builder.Services.AddScoped<IdempotencyService>();
 
 // Part A + C: Register real callback implementations before AddBillers.
-// Scoped lifetime avoids capturing scoped dependencies in singletons.
 builder.Services.AddScoped<IPaymentLookup, RepositoryPaymentLookup>();
 builder.Services.AddScoped<IBillerOutcomeSink, PaymentBillerOutcomeSink>();
 
@@ -62,13 +69,9 @@ builder.Services.AddWalletApi(builder.Configuration);
 // Part A + B + C: Payment Core integration adapters.
 builder.Services.AddScoped<IPaymentFraudChecker, PaymentCoreFraudAdapter>();
 
-builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IPaymentFeeCalculator,
-    PaymentCoreFeeAdapter>();
+builder.Services.AddScoped<IPaymentFeeCalculator, PaymentCoreFeeAdapter>();
 
-builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IWalletPaymentGateway,
-    PaymentCoreWalletAdapter>();
+builder.Services.AddScoped<IWalletPaymentGateway, PaymentCoreWalletAdapter>();
 
 builder.Services.AddScoped<IBillerGateway, PaymentCoreBillerAdapter>();
 
