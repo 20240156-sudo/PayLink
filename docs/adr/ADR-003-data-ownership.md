@@ -113,10 +113,13 @@ All modules use one PostgreSQL database, but each module is responsible for its 
 - Separate databases or schemas for individual modules are not currently required.
 ### Current Repository Scope
 
-The ownership assignments above describe the target logical architecture defined by the project data model. They do not imply that every listed business module is fully implemented in the current repository snapshot.
+The ownership table above is the target model. Checked against the repository on 18 December 2026:
 
-The currently available implementation includes Biller Integration, shared PostgreSQL infrastructure, and the implemented messaging and reconciliation components. Some business modules, including Accounts/Wallet/Ledger, Payment Processing, Fees, Refunds, and Promotions, still depend on team integration or completion.
+- **Stored in PostgreSQL through migrations (8 tables):** `customer`, `agent`, `staff_user`, `wallet`, `ledger_entry`, `biller`, `biller_service`, `audit_log`.
+- **Held in memory, not in the database:** payments and idempotency records (`InMemoryPaymentRepository`, `InMemoryIdempotencyStore`) and reconciliation reports (`ReportStore`). They are lost on restart.
+- **Not yet created:** `payment_status_history`, `fee_rule`, `promotion`, `refund`, `commission_adjustment`, `notification`, `settlement_file`, `settlement_record`, `reconciliation_difference`, `system_config`, `service_required_field`, `biller_callback_log`.
+- **Deviation from the ownership table:** the `biller` and `biller_service` tables are mapped in the Wallet module's database context, so the Wallet project currently holds the Catalog tables as well.
 
-Until those modules are integrated, their ownership assignments remain architectural boundaries rather than evidence of implemented database operations.
+The brief asks for at least 10 tables with migrations in the repository, so more tables must be added before submission.
 
-The shared database approach is therefore an accepted architectural decision, while enforcement of all ownership rules remains dependent on the completion and integration of the respective modules.
+The shared database decision stands. Ownership is enforced by convention and review, not by the database.
