@@ -53,6 +53,13 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
     public Task UpdateAsync(
         Payment payment,
         CancellationToken cancellationToken = default)
+        => UpdateAsync(payment, "SYSTEM", null, cancellationToken);
+
+    public Task UpdateAsync(
+        Payment payment,
+        string? changedBy,
+        string? reason,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -76,8 +83,8 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
                         previousStatus,
                         payment.Status,
                         DateTime.UtcNow,
-                        "SYSTEM",
-                        null));
+                        string.IsNullOrWhiteSpace(changedBy) ? "SYSTEM" : changedBy.Trim(),
+                        reason));
 
                 _lastKnownStatuses[payment.Id] = payment.Status;
             }
@@ -99,6 +106,32 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
             _payments.TryGetValue(paymentId, out var payment);
 
             return Task.FromResult(payment);
+        }
+    }
+
+    public Task<Payment?> GetByReferenceAsync(
+        string reference,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(reference))
+            return Task.FromResult<Payment?>(null);
+
+        var trimmed = reference.Trim();
+
+        lock (_sync)
+        {
+            if (Guid.TryParse(trimmed, out var paymentId) &&
+                _payments.TryGetValue(paymentId, out var byId))
+            {
+                return Task.FromResult<Payment?>(byId);
+            }
+
+            var byBillerRef = _payments.Values.FirstOrDefault(p =>
+                string.Equals(p.BillerReference, trimmed, StringComparison.Ordinal));
+
+            return Task.FromResult(byBillerRef);
         }
     }
 

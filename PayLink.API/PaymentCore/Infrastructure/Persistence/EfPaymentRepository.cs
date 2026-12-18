@@ -30,8 +30,15 @@ public sealed class EfPaymentRepository(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public Task UpdateAsync(
+        Payment payment,
+        CancellationToken cancellationToken = default)
+        => UpdateAsync(payment, "SYSTEM", null, cancellationToken);
+
     public async Task UpdateAsync(
         Payment payment,
+        string? changedBy,
+        string? reason,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(payment);
@@ -60,7 +67,8 @@ public sealed class EfPaymentRepository(
                     payment.Id,
                     previousStatus,
                     currentStatus,
-                    reason: null));
+                    reason,
+                    changedBy));
         }
 
         // Payment update and history insertion are atomic.
@@ -76,6 +84,51 @@ public sealed class EfPaymentRepository(
             .SingleOrDefaultAsync(
                 x => x.Id == paymentId,
                 cancellationToken);
+
+        if (row is null)
+            return null;
+
+        return Payment.Restore(
+            row.Id,
+            row.CustomerId,
+            row.ServiceId,
+            row.BillerCode,
+            row.Amount,
+            row.FeeAmount,
+            row.TotalAmount,
+            row.BillerReference,
+            row.Currency,
+            row.CreatedAt,
+            Enum.Parse<PaymentStatus>(row.Status));
+    }
+
+    public async Task<Payment?> GetByReferenceAsync(
+        string reference,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+            return null;
+
+        var trimmed = reference.Trim();
+
+        PaymentRow? row = null;
+        if (Guid.TryParse(trimmed, out var paymentId))
+        {
+            row = await db.Payments
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == paymentId,
+                    cancellationToken);
+        }
+
+        if (row is null)
+        {
+            row = await db.Payments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.BillerReference == trimmed,
+                    cancellationToken);
+        }
 
         if (row is null)
             return null;
@@ -120,7 +173,8 @@ public sealed class EfPaymentRepository(
         Guid paymentId,
         PaymentStatus? fromStatus,
         PaymentStatus toStatus,
-        string? reason)
+        string? reason,
+        string? changedBy = "SYSTEM")
     {
         return new PaymentStatusHistoryRow
         {
@@ -129,7 +183,7 @@ public sealed class EfPaymentRepository(
             FromStatus = fromStatus?.ToString(),
             ToStatus = toStatus.ToString(),
             ChangedAt = DateTime.UtcNow,
-            ChangedBy = "SYSTEM",
+            ChangedBy = string.IsNullOrWhiteSpace(changedBy) ? "SYSTEM" : changedBy.Trim(),
             Reason = reason
         };
     }

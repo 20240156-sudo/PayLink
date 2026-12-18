@@ -111,13 +111,18 @@ Unknown means the biller outcome is not confirmed.
 - Accept later confirmed status updates.
 - Reconcile unresolved payments.
 
-## 8. Production Requirements
+## 8. Persistence and Operational Status
 
-Before production:
+Implemented in Payment Core:
 
-- Replace in-memory stores with persistent implementations.
-- Ensure wallet hold, release and settlement operations are idempotent.
-- Implement recovery for interrupted requests.
-- Add authorization to payment status lookup.
-- Integrate actual fraud, fee, wallet and biller services.
-- Add structured logging and monitoring.
+- Persistent PostgreSQL repositories (`EfPaymentRepository`, `EfIdempotencyStore`) using a separate migration history table (`__ef_migrations_payment_core`).
+- Atomic payment status history (`payment_core_status_history`) with FK (`DeleteBehavior.Restrict`) and chronological index `(PaymentId, ChangedAt, Id)`.
+- Production callback and lookup adapters (`PaymentCoreBillerOutcomeSink`, `PaymentCorePaymentLookup`) registered before `AddBillers`.
+- Support search and full history endpoint (`GET /api/admin/payments?reference=...`) protected by `X-Admin-Key`.
+
+Remaining production hardening (tracked in known gaps):
+
+- Add customer-level authorization to `GET /api/payments/{paymentId}`.
+- Implement transactional Outbox for `IPaymentEventPublisher` events.
+- Add automated recovery job for interrupted requests (`WALLET_HOLD_UNKNOWN` / `RELEASE_UNKNOWN`).
+- Add structured logging/correlation IDs and end-to-end PostgreSQL + MockBillers integration tests.

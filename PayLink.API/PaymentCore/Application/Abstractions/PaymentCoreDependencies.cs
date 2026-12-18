@@ -12,6 +12,11 @@ public interface IPaymentFraudChecker
         Guid customerId, Guid serviceId, Guid paymentId, decimal amount,
         CancellationToken cancellationToken = default)
         => EvaluateAsync(customerId, amount, cancellationToken);
+
+    Task ReleaseReservationAsync(
+        string paymentReference,
+        CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }
 
 public record FraudCheckResult(

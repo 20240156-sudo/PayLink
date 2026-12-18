@@ -27,6 +27,9 @@ public sealed class PaymentCoreFraudAdapter(WalletFraudChecker fraud) : IPayment
         var result = await fraud.EvaluateAsync(new WalletFraudCheckRequest(paymentId.ToString("N"), customerId, null, serviceId, amount));
         return new FraudCheckResult(result.Allowed, result.ReasonCode);
     }
+
+    public Task ReleaseReservationAsync(string paymentReference, CancellationToken cancellationToken = default)
+        => fraud.ReleaseReservationAsync(paymentReference);
 }
 
 public sealed class PaymentCoreFeeAdapter(
@@ -169,5 +172,204 @@ public sealed class PaymentCoreBillerAdapter(
             _ =>
                 new BillerPaymentResult(BillerPaymentStatus.Timeout, result.BillerReference, result.Reason)
         };
+    }
+}
+
+public sealed class PaymentCorePaymentLookup(
+    IServiceScopeFactory scopeFactory) : IPaymentLookup
+{
+    public async Task<bool> ExistsAsync(string paymentReference, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(paymentReference))
+            return false;
+
+        using var scope = scopeFactory.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
+        return await repository.GetByReferenceAsync(paymentReference.Trim(), ct) is not null;
+    }
+}
+
+public sealed class PaymentCoreBillerOutcomeSink(
+    IServiceScopeFactory scopeFactory,
+    ILogger<PaymentCoreBillerOutcomeSink> logger) : IBillerOutcomeSink
+{
+    public async Task OnFinalResultAsync(string paymentReference, BillerResult result, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(paymentReference) || result is null)
+            return;
+
+        using var scope = scopeFactory.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
+        var wallet = scope.ServiceProvider.GetRequiredService<IWalletPaymentGateway>();
+        var fraud = scope.ServiceProvider.GetRequiredService<IPaymentFraudChecker>();
+        var events = scope.ServiceProvider.GetRequiredService<PayLink.API.Notifications.IPaymentEventPublisher>();
+
+        var payment = await repository.GetByReferenceAsync(paymentReference.Trim(), ct);
+        if (payment is null)
+        {
+            logger.LogWarning("Biller outcome ignored for unknown payment reference {Reference}", paymentReference);
+            return;
+        }
+
+        // Terminal states must never transition again or trigger duplicate money movement.
+        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Rejected or PaymentStatus.Refunded)
+        {
+            logger.LogInformation(
+                "Duplicate biller outcome ({BillerStatus}) ignored for terminal payment {PaymentId} in status {Status}",
+                result.Status, payment.Id, payment.Status);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.BillerReference) && string.IsNullOrWhiteSpace(payment.BillerReference))
+        {
+            payment.SetBillerReference(result.BillerReference);
+        }
+
+        const string actor = "BILLER_CALLBACK";
+
+        switch (result.Status)
+        {
+            case BillerResultStatus.Confirmed:
+                if (payment.Status is not (PaymentStatus.SentToBiller or PaymentStatus.Unknown))
+                {
+                    logger.LogWarning(
+                        "Confirmed biller outcome ignored for payment {PaymentId} in status {Status}",
+                        payment.Id, payment.Status);
+                    return;
+                }
+
+                WalletOperationResult settlement;
+                try
+                {
+                    settlement = await wallet.SettleFundsAsync(payment.Id, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Settlement failed during biller callback for payment {PaymentId}", payment.Id);
+                    settlement = new WalletOperationResult(false, "SETTLEMENT_UNKNOWN", "Settlement could not be confirmed.");
+                }
+
+                if (!settlement.Succeeded)
+                {
+                    if (payment.Status == PaymentStatus.SentToBiller)
+                        payment.TransitionTo(PaymentStatus.Unknown);
+
+                    await repository.UpdateAsync(
+                        payment,
+                        actor,
+                        "Biller confirmed payment, but wallet settlement could not be confirmed.",
+                        CancellationToken.None);
+                    return;
+                }
+
+                payment.TransitionTo(PaymentStatus.Completed);
+                await repository.UpdateAsync(
+                    payment,
+                    actor,
+                    "Biller confirmed payment and wallet funds settled.",
+                    CancellationToken.None);
+
+                await PublishSafelyAsync(
+                    events,
+                    new PayLink.API.Notifications.PaymentFinished(
+                        payment.Id.ToString(),
+                        string.Empty,
+                        PayLink.API.Notifications.PaymentOutcome.Completed));
+                break;
+
+            case BillerResultStatus.Refused:
+                if (payment.Status is PaymentStatus.SentToBiller or PaymentStatus.Unknown)
+                {
+                    var refusalReason = result.Reason ?? "Biller refused payment.";
+                    payment.TransitionTo(PaymentStatus.Failed);
+                    await repository.UpdateAsync(payment, actor, refusalReason, CancellationToken.None);
+
+                    try
+                    {
+                        await fraud.ReleaseReservationAsync(payment.Id.ToString("N"), CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Could not release fraud reservation for payment {PaymentId}", payment.Id);
+                    }
+                }
+                else if (payment.Status != PaymentStatus.Failed)
+                {
+                    logger.LogWarning(
+                        "Refused biller outcome ignored for payment {PaymentId} in status {Status}",
+                        payment.Id, payment.Status);
+                    return;
+                }
+
+                WalletOperationResult release;
+                try
+                {
+                    release = await wallet.ReleaseFundsAsync(payment.Id, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Fund release failed during biller callback for payment {PaymentId}", payment.Id);
+                    release = new WalletOperationResult(false, "RELEASE_UNKNOWN", "Fund release could not be confirmed.");
+                }
+
+                if (release.Succeeded)
+                {
+                    payment.TransitionTo(PaymentStatus.Refunded);
+                    await repository.UpdateAsync(
+                        payment,
+                        actor,
+                        "Held wallet funds released after biller refusal.",
+                        CancellationToken.None);
+
+                    await PublishSafelyAsync(
+                        events,
+                        new PayLink.API.Notifications.PaymentFinished(
+                            payment.Id.ToString(),
+                            string.Empty,
+                            PayLink.API.Notifications.PaymentOutcome.Failed,
+                            result.Reason ?? "Biller refused payment."));
+                }
+                else
+                {
+                    // Per brief section 2.5, Failed stays Failed when release cannot be confirmed.
+                    await repository.UpdateAsync(
+                        payment,
+                        actor,
+                        "Biller refused payment, but wallet fund release could not be confirmed.",
+                        CancellationToken.None);
+                }
+                break;
+
+            case BillerResultStatus.Timeout:
+                if (payment.Status == PaymentStatus.SentToBiller)
+                {
+                    payment.TransitionTo(PaymentStatus.Unknown);
+                    await repository.UpdateAsync(
+                        payment,
+                        actor,
+                        "Biller callback/re-query timed out; funds remain held.",
+                        CancellationToken.None);
+                }
+                break;
+
+            case BillerResultStatus.Accepted:
+            default:
+                // Pending outcome: keep current state and held funds.
+                break;
+        }
+    }
+
+    private async Task PublishSafelyAsync(
+        PayLink.API.Notifications.IPaymentEventPublisher events,
+        PayLink.API.Notifications.PaymentFinished message)
+    {
+        try
+        {
+            await events.PublishAsync(message, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Notification publish failed for payment {Reference}", message.PaymentReference);
+        }
     }
 }

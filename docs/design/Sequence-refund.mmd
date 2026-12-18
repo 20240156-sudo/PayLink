@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    participant PaySvc as PaymentService
+    participant Payment as Payment
+    participant Wallet as Wallet
+    participant Audit as AuditLog
+    actor Customer
+    actor Notif as Notification Provider (SMS / Push)
+
+    PaySvc->>PaySvc: handleFailedPayment(paymentId, reason)
+    PaySvc->>Payment: transitionTo(FAILED, reason, now)
+
+    alt disallowed transition or already terminal
+        Payment-->>PaySvc: transitionRejected
+        PaySvc->>Audit: record(ILLEGAL_TRANSITION, payment.id, reason)
+        PaySvc-->>Customer: ignore duplicate or report current state
+    else valid transition to FAILED
+        Payment-->>PaySvc: state is FAILED and history recorded
+        PaySvc->>Wallet: releaseHold(totalAmount, payment.reference)
+        Wallet-->>PaySvc: HOLD_RELEASE recorded from HELD to AVAILABLE
+        PaySvc->>Audit: record(HOLD_RELEASE, payment.reference, reason)
+
+        PaySvc->>Payment: transitionTo(REFUNDED, reason, now)
+        Payment-->>PaySvc: state is REFUNDED and history recorded
+
+        PaySvc->>Notif: send SMS and Push (failed and funds released)
+        Notif-->>Customer: delivery result with up to 3 retries on failure
+        PaySvc-->>Customer: payment failed and funds returned to available balance
+    end

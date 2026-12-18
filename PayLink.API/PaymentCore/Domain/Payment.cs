@@ -101,19 +101,18 @@ public class Payment
         if (id == Guid.Empty) throw new ArgumentException("Payment ID is required.");
         if (amount <= 0) throw new ArgumentException("Amount must be greater than zero.");
         if (string.IsNullOrWhiteSpace(currency)) throw new ArgumentException("Currency is required.");
-        var payment = new Payment(amount, currency)
-        {
-            Id = id,
-            CustomerId = customerId,
-            ServiceId = serviceId,
-            BillerCode = billerCode,
-            FeeAmount = feeAmount,
-            TotalAmount = totalAmount,
-            BillerReference = billerReference,
-            CreatedAt = createdAt,
-            _state = CreateState(status)
-        };
-        return payment;
+        return new Payment(
+            id,
+            customerId,
+            serviceId,
+            billerCode,
+            amount,
+            feeAmount,
+            totalAmount,
+            billerReference,
+            currency,
+            createdAt,
+            status);
     }
 
     private static IPaymentState CreateState(PaymentStatus status)

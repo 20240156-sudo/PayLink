@@ -135,6 +135,8 @@ namespace PayLink.API.PaymentCore.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BillerReference");
+
                     b.HasIndex("ServiceId");
 
                     b.HasIndex("BillerCode", "CreatedAt");
@@ -142,6 +144,43 @@ namespace PayLink.API.PaymentCore.Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomerId", "CreatedAt");
 
                     b.ToTable("payment_core_payment", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.API.PaymentCore.Infrastructure.Persistence.PaymentStatusHistoryRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ChangedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentId", "ChangedAt", "Id");
+
+                    b.ToTable("payment_core_status_history", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.API.PaymentCore.Infrastructure.Persistence.ReconciliationReportRow", b =>
@@ -172,6 +211,15 @@ namespace PayLink.API.PaymentCore.Infrastructure.Persistence.Migrations
                     b.HasIndex("BillerCode", "Day");
 
                     b.ToTable("reconciliation_report", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.API.PaymentCore.Infrastructure.Persistence.PaymentStatusHistoryRow", b =>
+                {
+                    b.HasOne("PayLink.API.PaymentCore.Infrastructure.Persistence.PaymentRow", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

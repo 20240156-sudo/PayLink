@@ -148,7 +148,7 @@ public class PaymentOrchestratorTests
 
     // 6. Biller refuses but wallet release fails.
     [Fact]
-    public async Task BillerRefused_ReleaseFailed_ShouldBecomeUnknown()
+    public async Task BillerRefused_ReleaseFailed_ShouldStayFailed_WithoutClaimingRefunded()
     {
         var wallet = new FakeWallet
         {
@@ -158,17 +158,24 @@ public class PaymentOrchestratorTests
 
         var biller = new FakeBiller
         {
-            Result = new BillerPaymentResult(BillerPaymentStatus.Refused)
+            Result = new BillerPaymentResult(BillerPaymentStatus.Refused, RefusalReason: "Account invalid")
         };
 
-        var orchestrator = CreateOrchestrator(wallet, biller);
+        var repository = new RecordingRepository();
+        var orchestrator = CreateOrchestrator(wallet, biller, repository);
 
         var result = await orchestrator.CreatePaymentAsync(
             ValidRequest(), "release-failed-key");
 
         Assert.False(result.Succeeded);
-        Assert.Equal(PaymentStatus.Unknown, result.Payment!.Status);
+        Assert.Equal(PaymentStatus.Failed, result.Payment!.Status);
+        Assert.Equal("RELEASE_UNKNOWN", result.Error!.Code);
         Assert.True(wallet.ReleaseCalled);
+        Assert.Equal(1, wallet.ReleaseCallCount);
+        var history = await repository.GetHistoryAsync(result.Payment.PaymentId);
+        Assert.Equal(
+            new[] { PaymentStatus.Initiated, PaymentStatus.FundsHeld, PaymentStatus.SentToBiller, PaymentStatus.Failed },
+            history.Select(h => h.ToStatus).ToArray());
     }
 
     // 7. Biller completes but wallet settlement fails.
@@ -199,20 +206,22 @@ public class PaymentOrchestratorTests
 
     // 8. Wallet hold throws an exception.
     [Fact]
-    public async Task WalletHoldThrows_ShouldBecomeUnknown()
+    public async Task WalletHoldThrows_ShouldStayInitiated_ForReconciliation()
     {
         var wallet = new FakeWallet { ThrowOnHold = true };
+        var biller = new FakeBiller();
 
-        var orchestrator = CreateOrchestrator(
-            wallet, new FakeBiller());
+        var orchestrator = CreateOrchestrator(wallet, biller);
 
         var result = await orchestrator.CreatePaymentAsync(
             ValidRequest(), "hold-exception-key");
 
         Assert.False(result.Succeeded);
-        Assert.Equal(PaymentStatus.Unknown, result.Payment!.Status);
+        Assert.Equal(PaymentStatus.Initiated, result.Payment!.Status);
+        Assert.Equal("WALLET_HOLD_UNKNOWN", result.Error!.Code);
         Assert.False(wallet.ReleaseCalled);
         Assert.False(wallet.SettleCalled);
+        Assert.Equal(0, biller.CallCount);
     }
 
     // 9. Biller throws an exception.
@@ -356,13 +365,279 @@ public class PaymentOrchestratorTests
         Assert.Equal(first, second);
     }
 
+    [Fact]
+    public async Task Orchestration_ShouldExecuteStepsInStrictOrder()
+    {
+        var steps = new List<string>();
+        var repository = new RecordingRepository(steps);
+        var fraud = new TrackingFraudChecker(steps);
+        var fees = new TrackingFeeCalculator(steps);
+        var wallet = new FakeWallet(steps);
+        var biller = new FakeBiller(steps)
+        {
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed, "EXT-OK-1")
+        };
+        var publisher = new TrackingPublisher(steps);
+
+        var orchestrator = new PaymentOrchestrator(
+            repository,
+            new IdempotencyService(new InMemoryIdempotencyStore()),
+            fraud,
+            fees,
+            wallet,
+            biller,
+            publisher);
+
+        var result = await orchestrator.CreatePaymentAsync(ValidRequest(), "order-key");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(PaymentStatus.Completed, result.Payment!.Status);
+        Assert.Equal(
+            new[]
+            {
+                "fraud",
+                "fee",
+                "repo:add:Initiated",
+                "wallet:hold",
+                "repo:update:FundsHeld",
+                "repo:update:SentToBiller",
+                "biller:pay",
+                "wallet:settle",
+                "repo:update:Completed",
+                "event:Completed"
+            },
+            steps);
+    }
+
+    [Fact]
+    public async Task HardCase3_BillerRefusal_ShouldReleaseOnce_PreserveReason_RecordHistory_AndReplaySafely()
+    {
+        var repository = new RecordingRepository();
+        var fraud = new TrackingFraudChecker();
+        var wallet = new FakeWallet();
+        var biller = new FakeBiller
+        {
+            Result = new BillerPaymentResult(
+                BillerPaymentStatus.Refused,
+                BillerReference: "AQUA-REF-7",
+                RefusalReason: "Meter number not found")
+        };
+        var publisher = new TrackingPublisher();
+
+        var orchestrator = new PaymentOrchestrator(
+            repository,
+            new IdempotencyService(new InMemoryIdempotencyStore()),
+            fraud,
+            new FakeFeeCalculator(),
+            wallet,
+            biller,
+            publisher);
+
+        var request = ValidRequest();
+        var first = await orchestrator.CreatePaymentAsync(request, "hc3-key");
+        var replay = await orchestrator.CreatePaymentAsync(request, "hc3-key");
+
+        Assert.False(first.Succeeded);
+        Assert.Equal(PaymentStatus.Refunded, first.Payment!.Status);
+        Assert.Equal("BILLER_REFUSED", first.Error!.Code);
+        Assert.Equal("Meter number not found", first.Error.Message);
+        Assert.True(replay.IsReplay);
+        Assert.Equal(first.Payment.PaymentId, replay.Payment!.PaymentId);
+        Assert.Equal(1, wallet.ReleaseCallCount);
+        Assert.Equal(1, biller.CallCount);
+        Assert.Contains(first.Payment.PaymentId.ToString("N"), fraud.ReleasedReferences);
+
+        var history = await repository.GetHistoryAsync(first.Payment.PaymentId);
+        Assert.Equal(
+            new[] { PaymentStatus.Initiated, PaymentStatus.FundsHeld, PaymentStatus.SentToBiller, PaymentStatus.Failed, PaymentStatus.Refunded },
+            history.Select(h => h.ToStatus).ToArray());
+        Assert.Equal("Meter number not found", history[3].Reason);
+        Assert.Single(publisher.Published);
+        Assert.Equal(PaymentOutcome.Failed, publisher.Published[0].Outcome);
+    }
+
+    [Fact]
+    public async Task HardCase8_NewBiller_WorksThroughIBillerGatewayWithoutOrchestratorChanges()
+    {
+        var wallet = new FakeWallet();
+        var gasCoGateway = new FakeBiller
+        {
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed, "GASCO-2026-001")
+        };
+        var repository = new RecordingRepository();
+        var orchestrator = CreateOrchestrator(wallet, gasCoGateway, repository);
+
+        var request = new CreatePaymentRequest(
+            Guid.NewGuid(),
+            "GASCO",
+            275.50m,
+            "EGP",
+            new Dictionary<string, string> { ["gasAccount"] = "GAS-9988" })
+        {
+            ServiceId = Guid.NewGuid(),
+            CustomerContact = "customer@paylink.test"
+        };
+
+        var result = await orchestrator.CreatePaymentAsync(request, "hc8-gasco-key");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(PaymentStatus.Completed, result.Payment!.Status);
+        Assert.Equal("GASCO", gasCoGateway.LastRequest!.BillerCode);
+        Assert.Equal(275.50m, gasCoGateway.LastRequest.Amount);
+        var saved = await repository.GetByIdAsync(result.Payment.PaymentId);
+        Assert.Equal("GASCO-2026-001", saved!.BillerReference);
+    }
+
+    [Fact]
+    public async Task ConcurrentRequests_WithSameIdempotencyKey_ShouldCreateOnlyOnePayment()
+    {
+        var wallet = new FakeWallet();
+        var biller = new FakeBiller
+        {
+            Delay = TimeSpan.FromMilliseconds(50),
+            Result = new BillerPaymentResult(BillerPaymentStatus.Completed, "CONC-1")
+        };
+        var orchestrator = CreateOrchestrator(wallet, biller, new RecordingRepository());
+        var request = ValidRequest();
+
+        var results = await Task.WhenAll(
+            orchestrator.CreatePaymentAsync(request, "concurrent-key"),
+            orchestrator.CreatePaymentAsync(request, "concurrent-key"),
+            orchestrator.CreatePaymentAsync(request, "concurrent-key"));
+
+        Assert.Equal(1, results.Count(r => r.Succeeded));
+        Assert.Equal(2, results.Count(r => !r.Succeeded && r.Error?.Code == "PAYMENT_IN_PROGRESS"));
+        Assert.Equal(1, biller.CallCount);
+        Assert.Equal(1, wallet.HoldCallCount);
+    }
+
+    [Fact]
+    public async Task FraudRejected_ShouldReleaseIdempotencyKey_ForRetry()
+    {
+        var wallet = new FakeWallet();
+        var biller = new FakeBiller { Result = new BillerPaymentResult(BillerPaymentStatus.Completed) };
+        var idempotencyStore = new InMemoryIdempotencyStore();
+        var repo = new RecordingRepository();
+
+        var rejecting = new PaymentOrchestrator(
+            repo, new IdempotencyService(idempotencyStore), new RejectingFraudChecker(),
+            new FakeFeeCalculator(), wallet, biller, new FakePaymentEventPublisher());
+
+        var req = ValidRequest();
+        var rejected = await rejecting.CreatePaymentAsync(req, "retry-after-fraud");
+        Assert.False(rejected.Succeeded);
+        Assert.Equal("FRAUD_REJECTED", rejected.Error!.Code);
+
+        var allowing = new PaymentOrchestrator(
+            repo, new IdempotencyService(idempotencyStore), new FakeFraudChecker(),
+            new FakeFeeCalculator(), wallet, biller, new FakePaymentEventPublisher());
+
+        var allowed = await allowing.CreatePaymentAsync(req, "retry-after-fraud");
+        Assert.True(allowed.Succeeded);
+    }
+
+    [Fact]
+    public async Task BillerPending_AndSettlementThrows_ShouldBecomeUnknown_WithoutRelease()
+    {
+        var pendingWallet = new FakeWallet();
+        var pendingBiller = new FakeBiller { Result = new BillerPaymentResult(BillerPaymentStatus.Pending) };
+        var pending = await CreateOrchestrator(pendingWallet, pendingBiller)
+            .CreatePaymentAsync(ValidRequest(), "pending-key");
+
+        Assert.False(pending.Succeeded);
+        Assert.Equal(PaymentStatus.Unknown, pending.Payment!.Status);
+        Assert.False(pendingWallet.ReleaseCalled);
+
+        var settleThrowWallet = new FakeWallet { ThrowOnSettle = true };
+        var completedBiller = new FakeBiller { Result = new BillerPaymentResult(BillerPaymentStatus.Completed) };
+        var settleUnknown = await CreateOrchestrator(settleThrowWallet, completedBiller)
+            .CreatePaymentAsync(ValidRequest(), "settle-throw-key");
+
+        Assert.False(settleUnknown.Succeeded);
+        Assert.Equal(PaymentStatus.Unknown, settleUnknown.Payment!.Status);
+        Assert.Equal("SETTLEMENT_UNKNOWN", settleUnknown.Error!.Code);
+        Assert.False(settleThrowWallet.ReleaseCalled);
+    }
+
+    [Fact]
+    public async Task BillerRefused_ReleaseThrows_ShouldStayFailed_WithReleaseUnknown()
+    {
+        var wallet = new FakeWallet { ThrowOnRelease = true };
+        var biller = new FakeBiller { Result = new BillerPaymentResult(BillerPaymentStatus.Refused) };
+
+        var result = await CreateOrchestrator(wallet, biller)
+            .CreatePaymentAsync(ValidRequest(), "release-throw-key");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PaymentStatus.Failed, result.Payment!.Status);
+        Assert.Equal("RELEASE_UNKNOWN", result.Error!.Code);
+    }
+
+    [Fact]
+    public async Task InsufficientFunds_ShouldReleaseFraudReservation()
+    {
+        var fraud = new TrackingFraudChecker();
+        var wallet = new FakeWallet
+        {
+            HoldResult = new WalletOperationResult(false, "INSUFFICIENT_FUNDS", "Low balance")
+        };
+        var orchestrator = new PaymentOrchestrator(
+            new RecordingRepository(),
+            new IdempotencyService(new InMemoryIdempotencyStore()),
+            fraud,
+            new FakeFeeCalculator(),
+            wallet,
+            new FakeBiller(),
+            new FakePaymentEventPublisher());
+
+        var result = await orchestrator.CreatePaymentAsync(ValidRequest(), "low-balance-key");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PaymentStatus.Rejected, result.Payment!.Status);
+        Assert.Contains(result.Payment.PaymentId.ToString("N"), fraud.ReleasedReferences);
+    }
+
+    [Fact]
+    public async Task EventPublisherThrows_ShouldNotFailCompletedPayment()
+    {
+        var orchestrator = new PaymentOrchestrator(
+            new RecordingRepository(),
+            new IdempotencyService(new InMemoryIdempotencyStore()),
+            new FakeFraudChecker(),
+            new FakeFeeCalculator(),
+            new FakeWallet(),
+            new FakeBiller { Result = new BillerPaymentResult(BillerPaymentStatus.Completed) },
+            new ThrowingPublisher());
+
+        var result = await orchestrator.CreatePaymentAsync(ValidRequest(), "pub-throw-key");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(PaymentStatus.Completed, result.Payment!.Status);
+    }
+
+    [Fact]
+    public async Task InvalidIdempotencyKey_ShouldReturnErrorWithoutCallingServices()
+    {
+        var wallet = new FakeWallet();
+        var biller = new FakeBiller();
+
+        var result = await CreateOrchestrator(wallet, biller)
+            .CreatePaymentAsync(ValidRequest(), "   ");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("INVALID_IDEMPOTENCY_KEY", result.Error!.Code);
+        Assert.False(wallet.HoldCalled);
+        Assert.Equal(0, biller.CallCount);
+    }
+
     private static PaymentOrchestrator CreateOrchestrator(
         FakeWallet wallet,
-        FakeBiller biller)
+        FakeBiller biller,
+        IPaymentRepository? repository = null)
     {
         return new PaymentOrchestrator(
-            new FakeRepository(),
-            new IdempotencyService(new FakeIdempotencyStore()),
+            repository ?? new FakeRepository(),
+            new IdempotencyService(new InMemoryIdempotencyStore()),
             new FakeFraudChecker(),
             new FakeFeeCalculator(),
             wallet,
@@ -393,6 +668,24 @@ public class PaymentOrchestratorTests
             => Task.CompletedTask;
     }
 
+    private sealed class TrackingPublisher(List<string>? steps = null) : IPaymentEventPublisher
+    {
+        public List<PaymentFinished> Published { get; } = [];
+
+        public Task PublishAsync(PaymentFinished payment, CancellationToken ct = default)
+        {
+            steps?.Add($"event:{payment.Outcome}");
+            Published.Add(payment);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingPublisher : IPaymentEventPublisher
+    {
+        public Task PublishAsync(PaymentFinished payment, CancellationToken ct = default)
+            => throw new InvalidOperationException("RabbitMQ down");
+    }
+
     // Fake Repository
     private sealed class FakeRepository : IPaymentRepository
     {
@@ -410,6 +703,83 @@ public class PaymentOrchestratorTests
             Guid paymentId,
             CancellationToken cancellationToken = default)
             => Task.FromResult<Payment?>(null);
+
+        public Task<IReadOnlyList<PaymentHistoryEntry>> GetHistoryAsync(
+            Guid paymentId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PaymentHistoryEntry>>(Array.Empty<PaymentHistoryEntry>());
+    }
+
+    private sealed class RecordingRepository(List<string>? steps = null) : IPaymentRepository
+    {
+        private readonly Dictionary<Guid, Payment> _payments = new();
+        private readonly Dictionary<Guid, PaymentStatus> _lastStatuses = new();
+        private readonly Dictionary<Guid, List<PaymentHistoryEntry>> _history = new();
+
+        public Task AddAsync(Payment payment, CancellationToken cancellationToken = default)
+        {
+            steps?.Add($"repo:add:{payment.Status}");
+            _payments[payment.Id] = payment;
+            _lastStatuses[payment.Id] = payment.Status;
+            _history[payment.Id] = [new PaymentHistoryEntry(payment.Id, null, payment.Status, DateTime.UtcNow, "SYSTEM", "Payment created.")];
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(Payment payment, CancellationToken cancellationToken = default)
+            => UpdateAsync(payment, "SYSTEM", null, cancellationToken);
+
+        public Task UpdateAsync(Payment payment, string? changedBy, string? reason, CancellationToken cancellationToken = default)
+        {
+            var prev = _lastStatuses[payment.Id];
+            if (prev != payment.Status)
+            {
+                steps?.Add($"repo:update:{payment.Status}");
+                _history[payment.Id].Add(new PaymentHistoryEntry(payment.Id, prev, payment.Status, DateTime.UtcNow, changedBy ?? "SYSTEM", reason));
+                _lastStatuses[payment.Id] = payment.Status;
+            }
+            _payments[payment.Id] = payment;
+            return Task.CompletedTask;
+        }
+
+        public Task<Payment?> GetByIdAsync(Guid paymentId, CancellationToken cancellationToken = default)
+            => Task.FromResult(_payments.GetValueOrDefault(paymentId));
+
+        public Task<Payment?> GetByReferenceAsync(string reference, CancellationToken cancellationToken = default)
+        {
+            if (Guid.TryParse(reference, out var id))
+                return Task.FromResult(_payments.GetValueOrDefault(id));
+            return Task.FromResult(_payments.Values.FirstOrDefault(p => p.BillerReference == reference));
+        }
+
+        public Task<IReadOnlyList<PaymentHistoryEntry>> GetHistoryAsync(Guid paymentId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PaymentHistoryEntry>>(
+                _history.TryGetValue(paymentId, out var list) ? list.ToList() : Array.Empty<PaymentHistoryEntry>());
+    }
+
+    private sealed class TrackingFraudChecker(List<string>? steps = null) : IPaymentFraudChecker
+    {
+        public List<string> ReleasedReferences { get; } = [];
+
+        public Task<FraudCheckResult> EvaluateAsync(Guid customerId, decimal amount, CancellationToken cancellationToken = default)
+        {
+            steps?.Add("fraud");
+            return Task.FromResult(new FraudCheckResult(true));
+        }
+
+        public Task ReleaseReservationAsync(string paymentReference, CancellationToken cancellationToken = default)
+        {
+            ReleasedReferences.Add(paymentReference);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TrackingFeeCalculator(List<string> steps) : IPaymentFeeCalculator
+    {
+        public Task<FeeCalculationResult> CalculateAsync(string billerCode, decimal amount, CancellationToken cancellationToken = default)
+        {
+            steps.Add("fee");
+            return Task.FromResult(new FeeCalculationResult(5m, amount + 5m));
+        }
     }
 
     // Fake Fraud Checker
@@ -452,11 +822,14 @@ public class PaymentOrchestratorTests
     }
 
     // Fake Wallet
-    private sealed class FakeWallet : IWalletPaymentGateway
+    private sealed class FakeWallet(List<string>? steps = null) : IWalletPaymentGateway
     {
         public bool HoldCalled { get; private set; }
         public bool ReleaseCalled { get; private set; }
         public bool SettleCalled { get; private set; }
+        public int HoldCallCount { get; private set; }
+        public int ReleaseCallCount { get; private set; }
+        public int SettleCallCount { get; private set; }
 
         public bool ThrowOnHold { get; set; }
         public bool ThrowOnRelease { get; set; }
@@ -474,6 +847,8 @@ public class PaymentOrchestratorTests
             CancellationToken cancellationToken = default)
         {
             HoldCalled = true;
+            HoldCallCount++;
+            steps?.Add("wallet:hold");
 
             if (ThrowOnHold)
                 throw new InvalidOperationException("Hold failed.");
@@ -486,6 +861,8 @@ public class PaymentOrchestratorTests
             CancellationToken cancellationToken = default)
         {
             ReleaseCalled = true;
+            ReleaseCallCount++;
+            steps?.Add("wallet:release");
 
             if (ThrowOnRelease)
                 throw new InvalidOperationException("Release failed.");
@@ -498,6 +875,8 @@ public class PaymentOrchestratorTests
             CancellationToken cancellationToken = default)
         {
             SettleCalled = true;
+            SettleCallCount++;
+            steps?.Add("wallet:settle");
 
             if (ThrowOnSettle)
                 throw new InvalidOperationException("Settlement failed.");
@@ -507,22 +886,29 @@ public class PaymentOrchestratorTests
     }
 
     // Fake Biller
-    private sealed class FakeBiller : IBillerGateway
+    private sealed class FakeBiller(List<string>? steps = null) : IBillerGateway
     {
         public BillerPaymentResult Result { get; set; } = default!;
         public bool ThrowOnCall { get; set; }
         public int CallCount { get; private set; }
+        public TimeSpan Delay { get; set; }
+        public BillerPaymentRequest? LastRequest { get; private set; }
 
-        public Task<BillerPaymentResult> PayAsync(
+        public async Task<BillerPaymentResult> PayAsync(
             BillerPaymentRequest request,
             CancellationToken cancellationToken = default)
         {
             CallCount++;
+            LastRequest = request;
+            steps?.Add("biller:pay");
+
+            if (Delay > TimeSpan.Zero)
+                await Task.Delay(Delay, cancellationToken);
 
             if (ThrowOnCall)
                 throw new InvalidOperationException("Biller unavailable.");
 
-            return Task.FromResult(Result);
+            return Result;
         }
     }
 

@@ -39,10 +39,10 @@ Creates and processes a new payment.
 | HTTP Status | Meaning |
 |---|---|
 | 200 | Payment completed successfully |
-| 202 | Payment outcome is unknown or pending |
+| 202 | Payment outcome is unknown, pending, or `WALLET_HOLD_UNKNOWN` (stays `Initiated` for reconciliation) |
 | 400 | Invalid request or processing error |
 | 409 | Idempotency conflict or request in progress |
-| 422 | Payment rejected or biller refused |
+| 422 | Payment rejected, biller refused (`Refunded`), or release unconfirmed (`Failed` / `RELEASE_UNKNOWN`) |
 
 ### Idempotency Behavior
 
@@ -83,6 +83,36 @@ Retrieves the current status of a payment.
   "currency": "EGP"
 }
 ```
+
+---
+
+## 3. Search Payment and Full History (FR-20 — Support / Admin)
+
+**GET** `/api/admin/payments?reference={reference}`
+
+Searches for a payment by its external reference (`PaymentId` in 32-char `N` format or hyphenated `D` format, or exact `BillerReference`) and returns payment details with the complete chronological status history.
+
+### Headers
+
+| Header | Required | Description |
+|---|---|---|
+| X-Admin-Key | Yes | Shared admin API key configured by `Admin:ApiKey` |
+
+### Query Parameters
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| reference | string | Yes | `PaymentId` (`N` or `D` format) or `BillerReference` |
+
+### Responses
+
+| HTTP Status | Meaning |
+|---|---|
+| 200 | Payment found with full chronological status history |
+| 400 | Missing or blank `reference` query parameter |
+| 401 | Missing `X-Admin-Key` header |
+| 403 | Invalid `X-Admin-Key` header or `Admin:ApiKey` not configured |
+| 404 | No payment found for the given reference |
 
 ---
 

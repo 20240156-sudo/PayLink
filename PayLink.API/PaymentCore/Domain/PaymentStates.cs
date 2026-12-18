@@ -17,7 +17,6 @@ internal sealed class InitiatedState : IPaymentState
         {
             PaymentStatus.FundsHeld => new FundsHeldState(),
             PaymentStatus.Rejected => new RejectedState(),
-            PaymentStatus.Unknown => new UnknownState(),
             _ => throw new InvalidOperationException(
                 $"Transition from {Status} to {newStatus} is not allowed.")
         };
@@ -65,7 +64,6 @@ internal sealed class UnknownState : IPaymentState
         {
             PaymentStatus.Completed => new CompletedState(),
             PaymentStatus.Failed => new FailedState(),
-            PaymentStatus.Refunded => new RefundedState(),
             _ => throw InvalidTransition(newStatus)
         };
 
@@ -81,7 +79,6 @@ internal sealed class FailedState : IPaymentState
         newStatus switch
         {
             PaymentStatus.Refunded => new RefundedState(),
-            PaymentStatus.Unknown => new UnknownState(),
             _ => throw InvalidTransition(newStatus)
         };
 
