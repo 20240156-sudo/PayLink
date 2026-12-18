@@ -18,6 +18,10 @@ public class WalletDbContext : DbContext
     public DbSet<BillerServiceRecord> BillerServices => Set<BillerServiceRecord>();
     public DbSet<AuditLogEntry> AuditLogs => Set<AuditLogEntry>();
 
+    public DbSet<RefundRecord> Refunds => Set<RefundRecord>();
+    public DbSet<CommissionAdjustment> CommissionAdjustments => Set<CommissionAdjustment>();
+    public DbSet<SystemConfigEntry> SystemConfig => Set<SystemConfigEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<WalletAccount>(b =>
@@ -104,8 +108,8 @@ public class WalletDbContext : DbContext
                 new BillerRecord { Id = CatalogSeedIds.AquaCo, Code = "AQUACO", Name = "AquaCo", ProtocolType = "SOAP", IsActive = true },
                 new BillerRecord { Id = CatalogSeedIds.TopUpNet, Code = "TOPUPNET", Name = "TopUpNet", ProtocolType = "REST", IsActive = true },
                 new BillerRecord { Id = CatalogSeedIds.NetCo, Code = "NETCO", Name = "NetCo", ProtocolType = "BATCH_CSV", IsActive = true });
-
         });
+
         modelBuilder.Entity<BillerServiceRecord>(b =>
         {
             b.ToTable("biller_service");
@@ -135,6 +139,47 @@ public class WalletDbContext : DbContext
             b.Property(x => x.EntityId).HasMaxLength(100).IsRequired();
             b.Property(x => x.Details).HasMaxLength(1000);
             b.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<RefundRecord>(b =>
+        {
+            b.ToTable("refund");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.PaymentReference).HasMaxLength(100).IsRequired();
+            b.Property(x => x.OperationId).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Amount).HasPrecision(18, 2);
+            b.Property(x => x.Reason).HasMaxLength(200);
+            b.HasIndex(x => x.PaymentReference);
+            b.HasOne<WalletAccount>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CommissionAdjustment>(b =>
+        {
+            b.ToTable("commission_adjustment");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.PaymentReference).HasMaxLength(100).IsRequired();
+            b.Property(x => x.OperationId).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            b.Property(x => x.Amount).HasPrecision(18, 2);
+            b.Property(x => x.Rate).HasPrecision(5, 4);
+            b.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<SystemConfigEntry>(b =>
+        {
+            b.ToTable("system_config");
+            b.HasKey(x => x.Key);
+            b.Property(x => x.Key).HasMaxLength(100);
+            b.Property(x => x.Value).HasMaxLength(200).IsRequired();
+
+            b.HasData(new SystemConfigEntry
+            {
+                Key = ConfigKeys.CommissionRate,
+                Value = "0.40",
+                UpdatedAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc)
+            });
         });
     }
 }

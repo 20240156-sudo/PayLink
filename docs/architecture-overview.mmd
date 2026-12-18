@@ -1,0 +1,33 @@
+flowchart TB
+    Client[Client / API Consumer] --> API[PayLink API Host\nASP.NET Core]
+
+    subgraph ModularMonolith[PayLink API — Modular Monolith Boundary]
+      direction TB
+      API --> BillerModule[Biller Integration Module\nIBillerAdapter]
+      API --> NotificationModule[Notifications Module\nPayment observers / dispatcher]
+      API --> ReconciliationModule[Reconciliation Module\nCSV intake / comparison]
+      API -. logical ownership / team integration .-> OtherModules[Accounts / Wallet / Ledger /\nPayment Processing / Fees / Refunds\nNot all present in reviewed repository snapshot]
+    end
+
+    BillerModule -->|HTTP / protocol-specific requests| MockBillers[Mock Biller Services\nElectroCo / AquaCo / TopUpNet]
+    MockBillers -->|HTTP responses / callbacks| BillerModule
+
+    NotificationModule -->|Payment-finished event| RabbitMQ[(RabbitMQ\nDurable queues + DLQs)]
+    RabbitMQ -->|Notification messages| NotificationConsumer[Notification Consumer\nNotificationDispatcher]
+    RabbitMQ -->|Settlement messages| ReconciliationConsumer[Reconciliation Consumer]
+    ReconciliationModule -->|Publish settlement job| RabbitMQ
+
+    API --> PostgreSQL[(PostgreSQL\nShared database)]
+    BillerModule --> PostgreSQL
+    ReconciliationModule -->|Current payment source: EmptyPaymentRecordSource placeholder| ReconciliationGap[(No real payment records yet)]
+
+    subgraph LocalEnvironment[Local Development Environment]
+      Compose[Docker Compose]
+      Compose -. orchestrates .-> API
+      Compose -. orchestrates .-> PostgreSQL
+      Compose -. orchestrates .-> RabbitMQ
+      Compose -. orchestrates .-> MockBillers
+    end
+
+    classDef pending stroke-dasharray: 5 5;
+    class OtherModules,ReconciliationGap pending;

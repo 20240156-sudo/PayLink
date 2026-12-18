@@ -42,6 +42,7 @@ public class BillerFactoryTests
             ["Billers:Retry:OffsetsMinutes:2"] = "15",
             ["Billers:ElectroCo:BaseUrl"] = "http://electroco.test/",
             ["Billers:ElectroCo:TimeoutSeconds"] = "10",
+            ["Billers:ElectroCo:SigningSecret"] = "test-secret",
             ["Billers:AquaCo:BaseUrl"] = "http://aquaco.test/",
             ["Billers:AquaCo:TimeoutSeconds"] = "10",
             ["Billers:TopUpNet:BaseUrl"] = "http://topupnet.test/",
@@ -72,7 +73,7 @@ public class BillerFactoryTests
         var factory = new BillerAdapterFactory(new IBillerAdapter[]
         {
             new ElectroCoAdapter(new HttpClient(electroHandler)
-                { BaseAddress = new Uri("http://electroco.test/") }, TimeSpan.FromSeconds(5)),
+                { BaseAddress = new Uri("http://electroco.test/") }, TimeSpan.FromSeconds(5), "test-secret"),
             new AquaCoAdapter(new HttpClient(aquaHandler)
                 { BaseAddress = new Uri("http://aquaco.test/") }, TimeSpan.FromSeconds(5)),
             new TopUpNetAdapter(new HttpClient(topupHandler)
