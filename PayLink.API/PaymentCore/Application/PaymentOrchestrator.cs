@@ -289,115 +289,115 @@ public class PaymentOrchestrator
         switch (billerResult.Status)
         {
             case BillerPaymentStatus.Completed:
-            {
-                WalletOperationResult settlement;
+                {
+                    WalletOperationResult settlement;
 
-                try
-                {
-                    settlement = await _wallet.SettleFundsAsync(
-                        payment.Id,
-                        fees.FeeAmount,
-                        cancellationToken);
-                }
-                catch (Exception)
-                {
-                    settlement = new WalletOperationResult(
-                        false,
-                        "SETTLEMENT_UNKNOWN",
-                        "Settlement could not be confirmed.");
+                    try
+                    {
+                        settlement = await _wallet.SettleFundsAsync(
+                            payment.Id,
+                            fees.FeeAmount,
+                            cancellationToken);
+                    }
+                    catch (Exception)
+                    {
+                        settlement = new WalletOperationResult(
+                            false,
+                            "SETTLEMENT_UNKNOWN",
+                            "Settlement could not be confirmed.");
+                    }
+
+                    if (!settlement.Succeeded)
+                    {
+                        payment.SetFailureReason(settlement.ErrorMessage);
+                        payment.TransitionTo(PaymentStatus.Unknown);
+
+                        await SaveCriticalStateAsync(payment);
+
+                        result = Failure(
+                            new PaymentError(
+                                "SETTLEMENT_UNKNOWN",
+                                "Biller completed payment, but wallet settlement "
+                                + "could not be confirmed. Reconciliation is required."),
+                            payment);
+
+                        break;
+                    }
+
+                    payment.TransitionTo(PaymentStatus.Completed);
+                    await SaveCriticalStateAsync(payment);
+
+                    result = Success(payment);
+                    break;
                 }
 
-                if (!settlement.Succeeded)
+            case BillerPaymentStatus.Refused:
                 {
-                    payment.SetFailureReason(settlement.ErrorMessage);
+                    payment.SetFailureReason(billerResult.RefusalReason);
+                    payment.TransitionTo(PaymentStatus.Failed);
+
+                    await SaveCriticalStateAsync(payment);
+
+                    WalletOperationResult release;
+
+                    try
+                    {
+                        release = await _wallet.ReleaseFundsAsync(
+                            payment.Id,
+                            billerResult.RefusalReason
+                                ?? "Biller refused the payment.",
+                            cancellationToken);
+                    }
+                    catch (Exception)
+                    {
+                        release = new WalletOperationResult(
+                            false,
+                            "RELEASE_UNKNOWN",
+                            "Fund release could not be confirmed.");
+                    }
+
+                    if (release.Succeeded)
+                    {
+                        payment.TransitionTo(PaymentStatus.Refunded);
+                        await SaveCriticalStateAsync(payment);
+                    }
+                    else
+                    {
+                        payment.TransitionTo(PaymentStatus.Unknown);
+                        await SaveCriticalStateAsync(payment);
+                    }
+
+                    result = Failure(
+                        new PaymentError(
+                            release.Succeeded ? "BILLER_REFUSED" : "RELEASE_UNKNOWN",
+                            release.Succeeded
+                                ? billerResult.RefusalReason
+                                    ?? "Biller refused payment. Funds released."
+                                : "Biller refused payment, but fund release "
+                                    + "could not be confirmed. Funds remain unresolved."),
+                        payment);
+
+                    break;
+                }
+
+            case BillerPaymentStatus.Pending:
+            case BillerPaymentStatus.Timeout:
+            default:
+                {
+                    payment.SetFailureReason(billerResult.RefusalReason);
                     payment.TransitionTo(PaymentStatus.Unknown);
 
                     await SaveCriticalStateAsync(payment);
 
                     result = Failure(
                         new PaymentError(
-                            "SETTLEMENT_UNKNOWN",
-                            "Biller completed payment, but wallet settlement "
-                            + "could not be confirmed. Reconciliation is required."),
+                            "BILLER_UNKNOWN",
+                            "Biller outcome is pending or unknown. "
+                            + "Funds remain held."),
                         payment);
 
                     break;
                 }
-
-                payment.TransitionTo(PaymentStatus.Completed);
-                await SaveCriticalStateAsync(payment);
-
-                result = Success(payment);
-                break;
-            }
-
-            case BillerPaymentStatus.Refused:
-            {
-                payment.SetFailureReason(billerResult.RefusalReason);
-                payment.TransitionTo(PaymentStatus.Failed);
-
-                await SaveCriticalStateAsync(payment);
-
-                WalletOperationResult release;
-
-                try
-                {
-                    release = await _wallet.ReleaseFundsAsync(
-                        payment.Id,
-                        billerResult.RefusalReason
-                            ?? "Biller refused the payment.",
-                        cancellationToken);
-                }
-                catch (Exception)
-                {
-                    release = new WalletOperationResult(
-                        false,
-                        "RELEASE_UNKNOWN",
-                        "Fund release could not be confirmed.");
-                }
-
-                if (release.Succeeded)
-                {
-                    payment.TransitionTo(PaymentStatus.Refunded);
-                    await SaveCriticalStateAsync(payment);
-                }
-                else
-                {
-                    payment.TransitionTo(PaymentStatus.Unknown);
-                    await SaveCriticalStateAsync(payment);
-                }
-
-                result = Failure(
-                    new PaymentError(
-                        release.Succeeded ? "BILLER_REFUSED" : "RELEASE_UNKNOWN",
-                        release.Succeeded
-                            ? billerResult.RefusalReason
-                                ?? "Biller refused payment. Funds released."
-                            : "Biller refused payment, but fund release "
-                                + "could not be confirmed. Funds remain unresolved."),
-                    payment);
-
-                break;
-            }
-
-            case BillerPaymentStatus.Pending:
-            case BillerPaymentStatus.Timeout:
-            default:
-            {
-                payment.SetFailureReason(billerResult.RefusalReason);
-                payment.TransitionTo(PaymentStatus.Unknown);
-
-                await SaveCriticalStateAsync(payment);
-
-                result = Failure(
-                    new PaymentError(
-                        "BILLER_UNKNOWN",
-                        "Biller outcome is pending or unknown. "
-                        + "Funds remain held."),
-                    payment);
-
-                break;
-            }
         }
 
         await CompleteIdempotencyAsync(
