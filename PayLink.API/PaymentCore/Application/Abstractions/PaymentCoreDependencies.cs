@@ -1,5 +1,7 @@
+
 namespace PayLink.API.PaymentCore.Application.Abstractions;
 
+// Fraud - owned by Teammate B
 public interface IPaymentFraudChecker
 {
     Task<FraudCheckResult> EvaluateAsync(
@@ -9,17 +11,13 @@ public interface IPaymentFraudChecker
         string paymentReference,
         decimal amount,
         CancellationToken cancellationToken = default);
-
-    Task<FraudCheckResult> EvaluateAsync(
-        Guid customerId, Guid serviceId, Guid paymentId, decimal amount,
-        CancellationToken cancellationToken = default)
-        => EvaluateAsync(customerId, amount, cancellationToken);
 }
 
 public sealed record FraudCheckResult(
     bool IsApproved,
     string? Reason = null);
 
+// Fees - owned by Teammate B
 public interface IPaymentFeeCalculator
 {
     Task<FeeCalculationResult> CalculateAsync(
@@ -27,17 +25,13 @@ public interface IPaymentFeeCalculator
         Guid serviceId,
         decimal amount,
         CancellationToken cancellationToken = default);
-
-    Task<FeeCalculationResult> CalculateAsync(
-        Guid serviceId, string billerCode, decimal amount,
-        CancellationToken cancellationToken = default)
-        => CalculateAsync(billerCode, amount, cancellationToken);
 }
 
 public sealed record FeeCalculationResult(
     decimal FeeAmount,
     decimal TotalAmount);
 
+// Wallet - owned by Teammate B
 public interface IWalletPaymentGateway
 {
     Task<WalletOperationResult> HoldFundsAsync(
@@ -63,6 +57,7 @@ public sealed record WalletOperationResult(
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
+// Biller - owned by Teammate C
 public interface IBillerGateway
 {
     Task<BillerPaymentResult> PayAsync(
@@ -76,7 +71,7 @@ public sealed record BillerPaymentRequest(
     string BillerCode,
     decimal Amount,
     string Currency,
-    IReadOnlyDictionary<string, string> Parameters);
+    IReadOnlyDictionary<string, string>? Parameters = null);
 
 public enum BillerPaymentStatus
 {
