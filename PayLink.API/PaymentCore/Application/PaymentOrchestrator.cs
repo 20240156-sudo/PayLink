@@ -178,11 +178,13 @@ public class PaymentOrchestrator
         }
         catch (Exception)
         {
-            // Hold may have succeeded remotely.
-            // Keep the payment for reconciliation.
-            payment.TransitionTo(PaymentStatus.Unknown);
-
-            await SaveCriticalStateAsync(payment);
+            // Wallet hold may have succeeded remotely, and brief section 2.5 does not
+            // permit Initiated -> Unknown. Keep the payment in Initiated for reconciliation
+            // instead of falsely marking it Rejected.
+            await SaveCriticalStateAsync(
+                payment,
+                "SYSTEM",
+                "Wallet hold outcome is unknown. Reconciliation required.");
 
             var unknownHoldResult = Failure(
                 new PaymentError(
@@ -204,7 +206,12 @@ public class PaymentOrchestrator
         {
             payment.TransitionTo(PaymentStatus.Rejected);
 
-            await SaveCriticalStateAsync(payment);
+            await SaveCriticalStateAsync(
+                payment,
+                "SYSTEM",
+                hold.ErrorMessage ?? "Could not hold wallet funds.");
+
+            await TryReleaseFraudReservationAsync(payment.Id);
 
             var rejectedResult = Failure(
                 new PaymentError(
@@ -224,12 +231,18 @@ public class PaymentOrchestrator
         // 6. Funds successfully held.
         payment.TransitionTo(PaymentStatus.FundsHeld);
 
-        await SaveCriticalStateAsync(payment);
+        await SaveCriticalStateAsync(
+            payment,
+            "SYSTEM",
+            "Wallet funds held.");
 
         // 7. Send payment to biller.
         payment.TransitionTo(PaymentStatus.SentToBiller);
 
-        await SaveCriticalStateAsync(payment);
+        await SaveCriticalStateAsync(
+            payment,
+            "SYSTEM",
+            "Payment sent to biller.");
 
         BillerPaymentResult billerResult;
 
@@ -251,7 +264,10 @@ public class PaymentOrchestrator
             // Never release funds when the outcome is unknown.
             payment.TransitionTo(PaymentStatus.Unknown);
 
-            await SaveCriticalStateAsync(payment);
+            await SaveCriticalStateAsync(
+                payment,
+                "SYSTEM",
+                "Biller call threw an exception; outcome unknown. Funds remain held.");
 
             var unknownResult = Failure(
                 new PaymentError(
@@ -298,7 +314,10 @@ public class PaymentOrchestrator
                     {
                         payment.TransitionTo(PaymentStatus.Unknown);
 
-                        await SaveCriticalStateAsync(payment);
+                        await SaveCriticalStateAsync(
+                            payment,
+                            "SYSTEM",
+                            "Biller completed payment, but wallet settlement could not be confirmed.");
 
                         result = Failure(
                             new PaymentError(
@@ -312,7 +331,10 @@ public class PaymentOrchestrator
 
                     payment.TransitionTo(PaymentStatus.Completed);
 
-                    await SaveCriticalStateAsync(payment);
+                    await SaveCriticalStateAsync(
+                        payment,
+                        "SYSTEM",
+                        "Biller confirmed payment and wallet funds settled.");
 
                     result = Success(payment);
                     break;
@@ -320,9 +342,17 @@ public class PaymentOrchestrator
 
             case BillerPaymentStatus.Refused:
                 {
+                    var refusalReason = billerResult.RefusalReason
+                        ?? "Biller refused payment.";
+
                     payment.TransitionTo(PaymentStatus.Failed);
 
-                    await SaveCriticalStateAsync(payment);
+                    await SaveCriticalStateAsync(
+                        payment,
+                        "SYSTEM",
+                        refusalReason);
+
+                    await TryReleaseFraudReservationAsync(payment.Id);
 
                     WalletOperationResult release;
 
@@ -343,13 +373,20 @@ public class PaymentOrchestrator
                     if (release.Succeeded)
                     {
                         payment.TransitionTo(PaymentStatus.Refunded);
-                        await SaveCriticalStateAsync(payment);
+                        await SaveCriticalStateAsync(
+                            payment,
+                            "SYSTEM",
+                            "Held wallet funds released after biller refusal.");
                     }
                     else
                     {
                         // Biller refusal is known, but wallet release is not confirmed.
-                        payment.TransitionTo(PaymentStatus.Unknown);
-                        await SaveCriticalStateAsync(payment);
+                        // Per design and brief section 2.5, stay in Failed (never Failed -> Unknown)
+                        // and do not claim funds were refunded.
+                        await SaveCriticalStateAsync(
+                            payment,
+                            "SYSTEM",
+                            "Biller refused payment, but wallet fund release could not be confirmed.");
                     }
 
                     result = Failure(
@@ -371,7 +408,12 @@ public class PaymentOrchestrator
                 {
                     payment.TransitionTo(PaymentStatus.Unknown);
 
-                    await SaveCriticalStateAsync(payment);
+                    await SaveCriticalStateAsync(
+                        payment,
+                        "SYSTEM",
+                        billerResult.Status == BillerPaymentStatus.Timeout
+                            ? "Biller timed out; outcome unknown. Funds remain held."
+                            : "Biller outcome is pending or unknown. Funds remain held.");
 
                     result = Failure(
                         new PaymentError(
@@ -419,13 +461,33 @@ public class PaymentOrchestrator
         return result;
     }
 
-    private async Task SaveCriticalStateAsync(Payment payment)
+    private async Task SaveCriticalStateAsync(
+        Payment payment,
+        string changedBy = "SYSTEM",
+        string? reason = null)
     {
         // Critical state persistence must not be abandoned
         // because the original HTTP request was cancelled.
         await _repository.UpdateAsync(
             payment,
+            changedBy,
+            reason,
             CancellationToken.None);
+    }
+
+    private async Task TryReleaseFraudReservationAsync(Guid paymentId)
+    {
+        try
+        {
+            await _fraudChecker.ReleaseReservationAsync(
+                paymentId.ToString("N"),
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Daily-limit reservation release is best-effort and must not override
+            // the recorded payment outcome.
+        }
     }
 
     private async Task AbandonKeyAsync(
@@ -449,13 +511,15 @@ public class PaymentOrchestrator
             Key = key,
             RequestHash = RequestFingerprint.Create(request),
             PaymentId = payment.Id,
-            ResponseStatusCode = payment.Status switch
-            {
-                PaymentStatus.Unknown => 202,
-                PaymentStatus.Rejected or PaymentStatus.Refunded => 422,
-                PaymentStatus.Failed => 422,
-                _ => result.Succeeded ? 200 : 400
-            },
+            ResponseStatusCode = result.Error?.Code == "WALLET_HOLD_UNKNOWN"
+                ? 202
+                : payment.Status switch
+                {
+                    PaymentStatus.Unknown => 202,
+                    PaymentStatus.Rejected or PaymentStatus.Refunded => 422,
+                    PaymentStatus.Failed => 422,
+                    _ => result.Succeeded ? 200 : 400
+                },
             ResponseBody = JsonSerializer.Serialize(result),
             IsCompleted = true
         };

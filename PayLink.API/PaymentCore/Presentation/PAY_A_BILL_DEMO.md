@@ -13,11 +13,13 @@ Idempotency-Key: demo-payment-001
 ## Request
 {
   "customerId": "11111111-1111-1111-1111-111111111111",
-  "billerCode": "TEST_BILLER",
+  "serviceId": "22222222-2222-2222-2222-222222222222",
+  "customerContact": "demo@paylink.local",
+  "billerCode": "ELECTROCO",
   "amount": 100,
   "currency": "EGP",
   "billerParameters": {
-    "accountNumber": "123456789"
+    "meterNumber": "123456789"
   }
 }
 

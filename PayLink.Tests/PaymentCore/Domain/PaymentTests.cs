@@ -58,10 +58,50 @@ public class PaymentTests
             () => new Payment(100m, "   "));
     }
 
+    [Fact]
+    public void Full_Constructor_Should_Validate_And_Store_All_Properties()
+    {
+        var customerId = Guid.NewGuid();
+        var serviceId = Guid.NewGuid();
+        var paymentId = Guid.NewGuid();
+
+        var payment = new Payment(
+            customerId, serviceId, " electroco ", 100.50m, 2.50m, 103.00m, "EGP", paymentId);
+
+        Assert.Equal(paymentId, payment.Id);
+        Assert.Equal(customerId, payment.CustomerId);
+        Assert.Equal(serviceId, payment.ServiceId);
+        Assert.Equal("ELECTROCO", payment.BillerCode);
+        Assert.Equal(100.50m, payment.Amount);
+        Assert.Equal(2.50m, payment.FeeAmount);
+        Assert.Equal(103.00m, payment.TotalAmount);
+        Assert.Equal("EGP", payment.Currency);
+        Assert.Equal(PaymentStatus.Initiated, payment.Status);
+
+        payment.SetBillerReference("  REF-001  ");
+        Assert.Equal("REF-001", payment.BillerReference);
+        payment.SetBillerReference("   ");
+        Assert.Null(payment.BillerReference);
+    }
+
+    [Fact]
+    public void Full_Constructor_Should_Reject_Invalid_Inputs()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            new Payment(Guid.Empty, Guid.NewGuid(), "ELECTROCO", 10m, 2m, 12m, "EGP"));
+        Assert.Throws<ArgumentException>(() =>
+            new Payment(Guid.NewGuid(), Guid.Empty, "ELECTROCO", 10m, 2m, 12m, "EGP"));
+        Assert.Throws<ArgumentException>(() =>
+            new Payment(Guid.NewGuid(), Guid.NewGuid(), " ", 10m, 2m, 12m, "EGP"));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new Payment(Guid.NewGuid(), Guid.NewGuid(), "ELECTROCO", 10m, -1m, 9m, "EGP"));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new Payment(Guid.NewGuid(), Guid.NewGuid(), "ELECTROCO", 10m, 2m, 15m, "EGP"));
+    }
+
     [Theory]
     [InlineData(PaymentStatus.FundsHeld)]
     [InlineData(PaymentStatus.Rejected)]
-    [InlineData(PaymentStatus.Unknown)]
     public void Initiated_Should_Allow_Valid_Transitions(
         PaymentStatus targetStatus)
     {
@@ -73,9 +113,11 @@ public class PaymentTests
     }
 
     [Theory]
+    [InlineData(PaymentStatus.Initiated)]
     [InlineData(PaymentStatus.SentToBiller)]
     [InlineData(PaymentStatus.Completed)]
     [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
     [InlineData(PaymentStatus.Refunded)]
     public void Initiated_Should_Reject_Invalid_Transitions(
         PaymentStatus targetStatus)
@@ -99,14 +141,22 @@ public class PaymentTests
         Assert.Equal(PaymentStatus.SentToBiller, payment.Status);
     }
 
-    [Fact]
-    public void FundsHeld_Should_Reject_Invalid_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.Completed)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void FundsHeld_Should_Reject_Invalid_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(100m, "EGP");
         payment.TransitionTo(PaymentStatus.FundsHeld);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Completed));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.FundsHeld, payment.Status);
     }
 
     [Theory]
@@ -125,15 +175,21 @@ public class PaymentTests
         Assert.Equal(result, payment.Status);
     }
 
-    [Fact]
-    public void SentToBiller_Should_Reject_Invalid_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void SentToBiller_Should_Reject_Invalid_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(100m, "EGP");
         payment.TransitionTo(PaymentStatus.FundsHeld);
         payment.TransitionTo(PaymentStatus.SentToBiller);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Refunded));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.SentToBiller, payment.Status);
     }
 
     [Theory]
@@ -152,20 +208,26 @@ public class PaymentTests
         Assert.Equal(result, payment.Status);
     }
 
-    [Fact]
-
-
-    public void Unknown_Should_Allow_Refunded_When_Release_Is_Confirmed()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void Unknown_Should_Reject_Invalid_Transitions(PaymentStatus targetStatus)
     {
         var payment = new Payment(200m, "EGP");
 
         payment.TransitionTo(PaymentStatus.FundsHeld);
         payment.TransitionTo(PaymentStatus.SentToBiller);
         payment.TransitionTo(PaymentStatus.Unknown);
-        payment.TransitionTo(PaymentStatus.Refunded);
 
-        Assert.Equal(PaymentStatus.Refunded, payment.Status);
+        Assert.Throws<InvalidOperationException>(
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.Unknown, payment.Status);
     }
+
     [Fact]
     public void Failed_Should_Allow_Refunded()
     {
@@ -179,8 +241,15 @@ public class PaymentTests
         Assert.Equal(PaymentStatus.Refunded, payment.Status);
     }
 
-    [Fact]
-    public void Failed_Should_Reject_Invalid_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Completed)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    public void Failed_Should_Reject_Invalid_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(100m, "EGP");
         payment.TransitionTo(PaymentStatus.FundsHeld);
@@ -188,11 +257,20 @@ public class PaymentTests
         payment.TransitionTo(PaymentStatus.Failed);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Completed));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
     }
 
-    [Fact]
-    public void Completed_Should_Not_Allow_Another_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Completed)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void Completed_Should_Not_Allow_Another_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(200m, "EGP");
 
@@ -201,22 +279,40 @@ public class PaymentTests
         payment.TransitionTo(PaymentStatus.Completed);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Failed));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.Completed, payment.Status);
     }
 
-    [Fact]
-    public void Rejected_Should_Not_Allow_Another_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Completed)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void Rejected_Should_Not_Allow_Another_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(200m, "EGP");
 
         payment.TransitionTo(PaymentStatus.Rejected);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.FundsHeld));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.Rejected, payment.Status);
     }
 
-    [Fact]
-    public void Refunded_Should_Not_Allow_Another_Transition()
+    [Theory]
+    [InlineData(PaymentStatus.Initiated)]
+    [InlineData(PaymentStatus.FundsHeld)]
+    [InlineData(PaymentStatus.SentToBiller)]
+    [InlineData(PaymentStatus.Completed)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Unknown)]
+    [InlineData(PaymentStatus.Rejected)]
+    [InlineData(PaymentStatus.Refunded)]
+    public void Refunded_Should_Not_Allow_Another_Transition(PaymentStatus targetStatus)
     {
         var payment = new Payment(100m, "EGP");
         payment.TransitionTo(PaymentStatus.FundsHeld);
@@ -225,7 +321,8 @@ public class PaymentTests
         payment.TransitionTo(PaymentStatus.Refunded);
 
         Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Completed));
+            () => payment.TransitionTo(targetStatus));
+        Assert.Equal(PaymentStatus.Refunded, payment.Status);
     }
 
     [Theory]

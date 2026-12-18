@@ -54,6 +54,11 @@ else
 
 builder.Services.AddScoped<IdempotencyService>();
 
+// Part A callbacks and lookup: register before AddBillers so TryAddSingleton
+// does not fall back to DevPlaceholders.
+builder.Services.AddSingleton<IPaymentLookup, PaymentCorePaymentLookup>();
+builder.Services.AddSingleton<IBillerOutcomeSink, PaymentCoreBillerOutcomeSink>();
+
 // Part C: Billers.
 builder.Services.AddBillers(builder.Configuration);
 

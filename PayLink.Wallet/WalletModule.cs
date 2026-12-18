@@ -43,11 +43,13 @@ public static class WalletModule
         services.AddScoped<IWalletRepository, EfWalletRepository>();
         services.AddScoped<IFraudAccountStore, EfFraudAccountStore>();
         services.AddScoped<IAuditLog, EfAuditLog>();
+        services.AddScoped<ICustomerLevelStore, EfCustomerLevelStore>();
 
         // my own services
         services.AddScoped<AuthService>();
         services.AddScoped<RegistrationService>();
         services.AddScoped<WalletService>();
+        services.AddScoped<CustomerUpgradeService>();
 
         // the contracts that A and C call
         services.AddScoped<IBillerCatalog, EfBillerCatalog>();

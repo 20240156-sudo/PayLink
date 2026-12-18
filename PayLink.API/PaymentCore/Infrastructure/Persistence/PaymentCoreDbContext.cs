@@ -6,6 +6,7 @@ namespace PayLink.API.PaymentCore.Infrastructure.Persistence;
 public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> options) : DbContext(options)
 {
     public DbSet<PaymentRow> Payments => Set<PaymentRow>();
+    public DbSet<PaymentStatusHistoryRow> PaymentStatusHistory => Set<PaymentStatusHistoryRow>();
     public DbSet<IdempotencyRow> IdempotencyRecords => Set<IdempotencyRow>();
     public DbSet<NotificationDeliveryRow> NotificationDeliveries => Set<NotificationDeliveryRow>();
     public DbSet<ReconciliationReportRow> ReconciliationReports => Set<ReconciliationReportRow>();
@@ -14,6 +15,7 @@ public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> 
     {
         modelBuilder.Entity<PaymentRow>(b =>
         {
+
             b.ToTable("payment_core_payment");
             b.HasKey(x => x.Id);
             b.Property(x => x.BillerCode).HasMaxLength(30).IsRequired();
@@ -23,9 +25,25 @@ public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> 
             b.Property(x => x.FeeAmount).HasPrecision(18, 2);
             b.Property(x => x.TotalAmount).HasPrecision(18, 2);
             b.Property(x => x.BillerReference).HasMaxLength(150);
+            b.HasIndex(x => x.BillerReference);
             b.HasIndex(x => new { x.BillerCode, x.CreatedAt });
             b.HasIndex(x => new { x.CustomerId, x.CreatedAt });
             b.HasIndex(x => x.ServiceId);
+        });
+
+        modelBuilder.Entity<PaymentStatusHistoryRow>(b =>
+        {
+            b.ToTable("payment_core_status_history");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.FromStatus).HasMaxLength(20);
+            b.Property(x => x.ToStatus).HasMaxLength(20).IsRequired();
+            b.Property(x => x.ChangedBy).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Reason).HasMaxLength(500);
+            b.HasIndex(x => new { x.PaymentId, x.ChangedAt, x.Id });
+            b.HasOne<PaymentRow>()
+                .WithMany()
+                .HasForeignKey(x => x.PaymentId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<IdempotencyRow>(b =>
@@ -104,4 +122,20 @@ public sealed class ReconciliationReportRow
     public DateOnly Day { get; set; }
     public string DifferencesJson { get; set; } = "[]";
     public DateTime CreatedAt { get; set; }
+}
+public sealed class PaymentStatusHistoryRow
+{
+    public Guid Id { get; set; }
+
+    public Guid PaymentId { get; set; }
+
+    public string? FromStatus { get; set; }
+
+    public string ToStatus { get; set; } = string.Empty;
+
+    public DateTime ChangedAt { get; set; }
+
+    public string ChangedBy { get; set; } = "SYSTEM";
+
+    public string? Reason { get; set; }
 }
