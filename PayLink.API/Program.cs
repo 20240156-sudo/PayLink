@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using PayLink.API.Billers;
 using PayLink.API.Messaging;
@@ -21,38 +22,54 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 
-// Part A: durable Payment Core persistence. It shares PostgreSQL with Wallet,
-// but owns its tables and EF migration history (ADR-003).
+// Part A: durable Payment Core persistence.
 var paymentConnection = builder.Configuration.GetConnectionString("Default");
+
 if (!string.IsNullOrWhiteSpace(paymentConnection))
 {
     builder.Services.AddDbContext<PaymentCoreDbContext>(options =>
         options.UseNpgsql(paymentConnection, npgsql =>
             npgsql.MigrationsHistoryTable("__ef_migrations_payment_core")));
+
+    builder.Services.AddScoped<
+        INotificationDeliveryStore,
+        EfNotificationDeliveryStore>();
+
+    builder.Services.AddScoped<
+        IReconciliationReportStore,
+        EfReconciliationReportStore>();
+
     builder.Services.AddScoped<IPaymentRepository, EfPaymentRepository>();
     builder.Services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
     builder.Services.AddScoped<IPaymentRecordSource, EfPaymentRecordSource>();
 }
 else
 {
-    // Keeps non-database unit-test/CI host startup possible. Payment endpoints
-    // require the configured PostgreSQL connection and fail fast if invoked.
+    // Keeps non-database unit-test/CI host startup possible.
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
     builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 }
+
 builder.Services.AddScoped<IdempotencyService>();
 
 // Part C: Billers.
 builder.Services.AddBillers(builder.Configuration);
 
-// Part B: Wallet module (accounts, wallet, fees, fraud, catalog) and its endpoints.
+// Part B: Wallet module.
 builder.Services.AddWalletApi(builder.Configuration);
 
-// Bridge the Payment Core contracts to the concrete Wallet and Biller modules.
+// Bridge Payment Core to Wallet and Biller modules.
 builder.Services.AddScoped<IPaymentFraudChecker, PaymentCoreFraudAdapter>();
-builder.Services.AddScoped<PayLink.API.PaymentCore.Application.Abstractions.IPaymentFeeCalculator, PaymentCoreFeeAdapter>();
-builder.Services.AddScoped<PayLink.API.PaymentCore.Application.Abstractions.IWalletPaymentGateway, PaymentCoreWalletAdapter>();
+
+builder.Services.AddScoped<
+    PayLink.API.PaymentCore.Application.Abstractions.IPaymentFeeCalculator,
+    PaymentCoreFeeAdapter>();
+
+builder.Services.AddScoped<
+    PayLink.API.PaymentCore.Application.Abstractions.IWalletPaymentGateway,
+    PaymentCoreWalletAdapter>();
+
 builder.Services.AddScoped<IBillerGateway, PaymentCoreBillerAdapter>();
 builder.Services.AddScoped<PaymentOrchestrator>();
 
@@ -62,15 +79,20 @@ builder.Services.AddMessaging(builder.Configuration);
 
 var app = builder.Build();
 
-// Part D: a fresh deployment needs the wallet tables before serving requests.
+// Apply migrations when configured.
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
+
     var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
     await db.Database.MigrateAsync();
-    if (!string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Default")))
+
+    if (!string.IsNullOrWhiteSpace(
+        app.Configuration.GetConnectionString("Default")))
     {
-        var paymentDb = scope.ServiceProvider.GetRequiredService<PaymentCoreDbContext>();
+        var paymentDb =
+            scope.ServiceProvider.GetRequiredService<PaymentCoreDbContext>();
+
         await paymentDb.Database.MigrateAsync();
     }
 }
