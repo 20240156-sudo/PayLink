@@ -5,7 +5,9 @@ namespace PayLink.API.PaymentCore.Infrastructure.Persistence;
 
 public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> options) : DbContext(options)
 {
-    public DbSet<PaymentRow> Payments => Set<PaymentRow>();
+    public DbSet<PaymentStatusHistoryRow> PaymentStatusHistory =>
+    Set<PaymentStatusHistoryRow>();
+        public DbSet<PaymentRow> Payments => Set<PaymentRow>();
     public DbSet<IdempotencyRow> IdempotencyRecords => Set<IdempotencyRow>();
     public DbSet<NotificationDeliveryRow> NotificationDeliveries => Set<NotificationDeliveryRow>();
     public DbSet<ReconciliationReportRow> ReconciliationReports => Set<ReconciliationReportRow>();
@@ -14,6 +16,7 @@ public sealed class PaymentCoreDbContext(DbContextOptions<PaymentCoreDbContext> 
     {
         modelBuilder.Entity<PaymentRow>(b =>
         {
+
             b.ToTable("payment_core_payment");
             b.HasKey(x => x.Id);
             b.Property(x => x.BillerCode).HasMaxLength(30).IsRequired();
@@ -104,4 +107,20 @@ public sealed class ReconciliationReportRow
     public DateOnly Day { get; set; }
     public string DifferencesJson { get; set; } = "[]";
     public DateTime CreatedAt { get; set; }
+}
+public sealed class PaymentStatusHistoryRow
+{
+    public Guid Id { get; set; }
+
+    public Guid PaymentId { get; set; }
+
+    public string? FromStatus { get; set; }
+
+    public string ToStatus { get; set; } = string.Empty;
+
+    public DateTime ChangedAt { get; set; }
+
+    public string ChangedBy { get; set; } = "SYSTEM";
+
+    public string? Reason { get; set; }
 }

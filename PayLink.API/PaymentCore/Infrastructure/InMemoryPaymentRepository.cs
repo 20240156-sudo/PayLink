@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Domain;
 
@@ -6,7 +6,13 @@ namespace PayLink.API.PaymentCore.Infrastructure;
 
 public sealed class InMemoryPaymentRepository : IPaymentRepository
 {
-    private readonly ConcurrentDictionary<Guid, Payment> _payments = new();
+    private readonly object _sync = new();
+
+    private readonly Dictionary<Guid, Payment> _payments = new();
+
+    private readonly Dictionary<Guid, PaymentStatus> _lastKnownStatuses = new();
+
+    private readonly Dictionary<Guid, List<PaymentHistoryEntry>> _history = new();
 
     public Task AddAsync(
         Payment payment,
@@ -16,10 +22,29 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
 
         ArgumentNullException.ThrowIfNull(payment);
 
-        if (!_payments.TryAdd(payment.Id, payment))
+        lock (_sync)
         {
-            throw new InvalidOperationException(
-                $"Payment {payment.Id} already exists.");
+            if (_payments.ContainsKey(payment.Id))
+            {
+                throw new InvalidOperationException(
+                    $"Payment {payment.Id} already exists.");
+            }
+
+            _payments.Add(payment.Id, payment);
+            _lastKnownStatuses.Add(payment.Id, payment.Status);
+
+            _history.Add(
+                payment.Id,
+                new List<PaymentHistoryEntry>
+                {
+                    new(
+                        payment.Id,
+                        null,
+                        payment.Status,
+                        DateTime.UtcNow,
+                        "SYSTEM",
+                        "Payment created.")
+                });
         }
 
         return Task.CompletedTask;
@@ -33,13 +58,32 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
 
         ArgumentNullException.ThrowIfNull(payment);
 
-        if (!_payments.ContainsKey(payment.Id))
+        lock (_sync)
         {
-            throw new InvalidOperationException(
-                $"Payment {payment.Id} does not exist.");
-        }
+            if (!_payments.ContainsKey(payment.Id))
+            {
+                throw new InvalidOperationException(
+                    $"Payment {payment.Id} does not exist.");
+            }
 
-        _payments[payment.Id] = payment;
+            var previousStatus = _lastKnownStatuses[payment.Id];
+
+            if (previousStatus != payment.Status)
+            {
+                _history[payment.Id].Add(
+                    new PaymentHistoryEntry(
+                        payment.Id,
+                        previousStatus,
+                        payment.Status,
+                        DateTime.UtcNow,
+                        "SYSTEM",
+                        null));
+
+                _lastKnownStatuses[payment.Id] = payment.Status;
+            }
+
+            _payments[payment.Id] = payment;
+        }
 
         return Task.CompletedTask;
     }
@@ -50,8 +94,28 @@ public sealed class InMemoryPaymentRepository : IPaymentRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        _payments.TryGetValue(paymentId, out var payment);
+        lock (_sync)
+        {
+            _payments.TryGetValue(paymentId, out var payment);
 
-        return Task.FromResult(payment);
+            return Task.FromResult(payment);
+        }
+    }
+
+    public Task<IReadOnlyList<PaymentHistoryEntry>> GetHistoryAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_sync)
+        {
+            IReadOnlyList<PaymentHistoryEntry> result =
+                _history.TryGetValue(paymentId, out var entries)
+                    ? entries.ToList()
+                    : Array.Empty<PaymentHistoryEntry>();
+
+            return Task.FromResult(result);
+        }
     }
 }

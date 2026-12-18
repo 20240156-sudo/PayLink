@@ -1,52 +1,162 @@
+
 using Microsoft.EntityFrameworkCore;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Domain;
 
 namespace PayLink.API.PaymentCore.Infrastructure.Persistence;
 
-public sealed class EfPaymentRepository(PaymentCoreDbContext db) : IPaymentRepository
+public sealed class EfPaymentRepository(
+    PaymentCoreDbContext db) : IPaymentRepository
 {
-    public async Task AddAsync(Payment payment, CancellationToken cancellationToken = default)
+    public async Task AddAsync(
+        Payment payment,
+        CancellationToken cancellationToken = default)
     {
-        db.Payments.Add(ToRow(payment));
+        ArgumentNullException.ThrowIfNull(payment);
+
+        var row = ToRow(payment);
+
+        db.Payments.Add(row);
+
+        // Record the initial payment state.
+        db.PaymentStatusHistory.Add(
+            CreateHistoryEntry(
+                payment.Id,
+                fromStatus: null,
+                toStatus: payment.Status,
+                reason: "Payment created."));
+
+        // Payment and its initial history are saved atomically.
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task UpdateAsync(Payment payment, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(
+        Payment payment,
+        CancellationToken cancellationToken = default)
     {
-        var row = await db.Payments.SingleOrDefaultAsync(x => x.Id == payment.Id, cancellationToken)
-            ?? throw new InvalidOperationException($"Payment {payment.Id} does not exist.");
+        ArgumentNullException.ThrowIfNull(payment);
+
+        var row = await db.Payments
+            .SingleOrDefaultAsync(
+                x => x.Id == payment.Id,
+                cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"Payment {payment.Id} does not exist.");
+
+        var previousStatus = Enum.Parse<PaymentStatus>(
+            row.Status,
+            ignoreCase: false);
+
+        var currentStatus = payment.Status;
+
         Copy(payment, row);
+
+        // Do not create duplicate history entries
+        // when only non-status payment data changes.
+        if (previousStatus != currentStatus)
+        {
+            db.PaymentStatusHistory.Add(
+                CreateHistoryEntry(
+                    payment.Id,
+                    previousStatus,
+                    currentStatus,
+                    reason: null));
+        }
+
+        // Payment update and history insertion are atomic.
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<Payment?> GetByIdAsync(Guid paymentId, CancellationToken cancellationToken = default)
+    public async Task<Payment?> GetByIdAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
     {
-        var row = await db.Payments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == paymentId, cancellationToken);
-        return row is null ? null : Payment.Restore(row.Id, row.CustomerId, row.ServiceId,
-            row.BillerCode, row.Amount, row.FeeAmount, row.TotalAmount, row.BillerReference,
-            row.Currency, row.CreatedAt, Enum.Parse<PaymentStatus>(row.Status));
+        var row = await db.Payments
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Id == paymentId,
+                cancellationToken);
+
+        if (row is null)
+            return null;
+
+        return Payment.Restore(
+            row.Id,
+            row.CustomerId,
+            row.ServiceId,
+            row.BillerCode,
+            row.Amount,
+            row.FeeAmount,
+            row.TotalAmount,
+            row.BillerReference,
+            row.Currency,
+            row.CreatedAt,
+            Enum.Parse<PaymentStatus>(row.Status));
     }
 
-    private static PaymentRow ToRow(Payment p)
+    public async Task<IReadOnlyList<PaymentHistoryEntry>>
+        GetHistoryAsync(
+            Guid paymentId,
+            CancellationToken cancellationToken = default)
+    {
+        return await db.PaymentStatusHistory
+            .AsNoTracking()
+            .Where(x => x.PaymentId == paymentId)
+            .OrderBy(x => x.ChangedAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new PaymentHistoryEntry(
+                x.PaymentId,
+                x.FromStatus == null
+                    ? null
+                    : Enum.Parse<PaymentStatus>(x.FromStatus),
+                Enum.Parse<PaymentStatus>(x.ToStatus),
+                x.ChangedAt,
+                x.ChangedBy,
+                x.Reason))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static PaymentStatusHistoryRow CreateHistoryEntry(
+        Guid paymentId,
+        PaymentStatus? fromStatus,
+        PaymentStatus toStatus,
+        string? reason)
+    {
+        return new PaymentStatusHistoryRow
+        {
+            Id = Guid.NewGuid(),
+            PaymentId = paymentId,
+            FromStatus = fromStatus?.ToString(),
+            ToStatus = toStatus.ToString(),
+            ChangedAt = DateTime.UtcNow,
+            ChangedBy = "SYSTEM",
+            Reason = reason
+        };
+    }
+
+    private static PaymentRow ToRow(Payment payment)
     {
         var row = new PaymentRow();
-        Copy(p, row);
+
+        Copy(payment, row);
+
         return row;
     }
 
-    private static void Copy(Payment p, PaymentRow row)
+    private static void Copy(
+        Payment payment,
+        PaymentRow row)
     {
-        row.Id = p.Id;
-        row.CustomerId = p.CustomerId;
-        row.ServiceId = p.ServiceId;
-        row.BillerCode = p.BillerCode;
-        row.Amount = p.Amount;
-        row.FeeAmount = p.FeeAmount;
-        row.TotalAmount = p.TotalAmount;
-        row.Currency = p.Currency;
-        row.BillerReference = p.BillerReference;
-        row.Status = p.Status.ToString();
-        row.CreatedAt = p.CreatedAt;
+        row.Id = payment.Id;
+        row.CustomerId = payment.CustomerId;
+        row.ServiceId = payment.ServiceId;
+        row.BillerCode = payment.BillerCode;
+        row.Amount = payment.Amount;
+        row.FeeAmount = payment.FeeAmount;
+        row.TotalAmount = payment.TotalAmount;
+        row.Currency = payment.Currency;
+        row.BillerReference = payment.BillerReference;
+        row.Status = payment.Status.ToString();
+        row.CreatedAt = payment.CreatedAt;
     }
 }
