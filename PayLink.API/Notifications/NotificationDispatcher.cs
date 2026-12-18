@@ -62,6 +62,20 @@ public sealed class NotificationDispatcher
             return new DeliveryResult(sender.Channel, DeliveryStatus.Undelivered, existing.Attempts);
 
         var attempts = existing?.Attempts ?? 0;
+        if (attempts >= MaxAttempts)
+        {
+            var exhausted = new NotificationDeliveryRow
+            {
+                PaymentReference = payment.PaymentReference,
+                Channel = sender.Channel,
+                Status = nameof(DeliveryStatus.Undelivered),
+                Attempts = MaxAttempts,
+                LastError = existing?.LastError ?? "Maximum delivery attempts exhausted.",
+                UpdatedAt = DateTime.UtcNow
+            };
+            await SaveDeliveryAsync(exhausted, ct);
+            return new DeliveryResult(sender.Channel, DeliveryStatus.Undelivered, MaxAttempts);
+        }
 
         for (var attempt = attempts + 1; attempt <= MaxAttempts; attempt++)
         {

@@ -180,3 +180,17 @@ Invalid transitions throw `InvalidOperationException`.
 - [ ] Include `Payment.cs` and `PaymentStates.cs` as State evidence.
 - [ ] Before claiming end-to-end Observer integration, resolve/verify `PaymentOrchestrator` DI registration and the concrete Part B/C dependencies.
 - [ ] Replace placeholder biller contracts only when the official provider specifications are available.
+
+---
+
+## Pattern → folder mapping (required by the brief)
+
+| Pattern | Folders / files | Note |
+|---|---|---|
+| Adapter | `PayLink.API/Billers/` (`*Adapter.cs`, `BillerContracts.cs`) | `docs/part-c-pattern-note-adapter-factory.md` |
+| Factory | `PayLink.API/Billers/BillerAdapterFactory.cs`; `PayLink.Wallet/Application/Fees.cs` (`FeeEngineFactory`) | `docs/part-c-pattern-note-adapter-factory.md` |
+| Strategy | `PayLink.Wallet/Application/` | `docs/patterns/strategy.md` |
+| Observer | `PayLink.API/Notifications/` | `docs/patterns/observer.md`, `docs/design/Observer-Pattern.md` |
+| State | `PayLink.API/PaymentCore/Domain/` | `docs/patterns/state.md` |
+| Command (extra) | `PayLink.API/Billers/RequeryBillerCommand.cs`, `IRetryCommand.cs` | |
+| Chain of Responsibility (extra) | `PayLink.Wallet/Application/Fraud.cs` | |

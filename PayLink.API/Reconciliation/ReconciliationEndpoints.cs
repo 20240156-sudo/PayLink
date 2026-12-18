@@ -3,7 +3,7 @@ using PayLink.API.Messaging;
 
 namespace PayLink.API.Reconciliation;
 
-// Development placeholder until Part A registers the real source.
+// Fallback used only when database persistence is not configured (for isolated tests/development).
 public sealed class EmptyPaymentRecordSource : IPaymentRecordSource
 {
     public Task<IReadOnlyList<PaymentRecord>> GetAsync(string billerCode, DateOnly day, CancellationToken ct = default)
@@ -17,7 +17,8 @@ public static class ReconciliationEndpoints
         // Body is the settlement CSV as text. No authentication yet.
         app.MapPost("/api/admin/reconciliation/{billerCode}", async (
             string billerCode, DateOnly day, HttpRequest request,
-            IPaymentRecordSource source, CancellationToken ct) =>
+            IPaymentRecordSource source, IReconciliationReportStore store,
+            CancellationToken ct) =>
         {
             using var reader = new StreamReader(request.Body);
             var csv = await reader.ReadToEndAsync(ct);
@@ -26,7 +27,13 @@ public static class ReconciliationEndpoints
             {
                 var settled = SettlementFile.Parse(csv);
                 var records = await source.GetAsync(billerCode, day, ct);
-                return Results.Ok(new { billerCode, day, differences = Reconciler.Compare(records, settled) });
+                var report = new ReconciliationReport(
+                    Guid.NewGuid(),
+                    billerCode.Trim().ToUpperInvariant(),
+                    day,
+                    Reconciler.Compare(records, settled));
+                await store.SaveAsync(report, ct);
+                return Results.Ok(report);
             }
             catch (FormatException ex)
             {

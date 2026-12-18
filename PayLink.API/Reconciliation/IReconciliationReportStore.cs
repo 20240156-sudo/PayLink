@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using PayLink.API.PaymentCore.Infrastructure.Persistence;
@@ -25,14 +26,13 @@ public sealed class EfReconciliationReportStore(PaymentCoreDbContext db)
             row = new ReconciliationReportRow
             {
                 Id = report.Id,
-                BillerCode = report.BillerCode,
-                Day = report.Day,
                 CreatedAt = DateTime.UtcNow
             };
-
             db.ReconciliationReports.Add(row);
         }
 
+        row.BillerCode = report.BillerCode.Trim().ToUpperInvariant();
+        row.Day = report.Day;
         row.DifferencesJson = JsonSerializer.Serialize(report.Differences);
 
         await db.SaveChangesAsync(ct);
@@ -54,5 +54,25 @@ public sealed class EfReconciliationReportStore(PaymentCoreDbContext db)
 
         return new ReconciliationReport(
             row.Id, row.BillerCode, row.Day, differences);
+    }
+}
+
+/// <summary>Non-durable fallback for isolated development and tests without PostgreSQL.</summary>
+public sealed class InMemoryReconciliationReportStore : IReconciliationReportStore
+{
+    private readonly ConcurrentDictionary<Guid, ReconciliationReport> _reports = new();
+
+    public Task SaveAsync(ReconciliationReport report, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        _reports[report.Id] = report;
+        return Task.CompletedTask;
+    }
+
+    public Task<ReconciliationReport?> FindAsync(Guid id, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        _reports.TryGetValue(id, out var report);
+        return Task.FromResult(report);
     }
 }

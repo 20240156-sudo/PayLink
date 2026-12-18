@@ -58,7 +58,7 @@ Docker Compose starts four services:
 | Service | Purpose | Host port |
 |---|---|---|
 | `api` | ASP.NET Core API | `5087` |
-| `db` | PostgreSQL 17 | `5432` |
+| `db` | PostgreSQL 17 | `5434` |
 | `rabbitmq` | RabbitMQ broker and management UI | `5672`, `15672` |
 | `mockbillers` | Mock ElectroCo, AquaCo, and TopUpNet provider endpoints | `5100` |
 
@@ -130,7 +130,7 @@ To collect Cobertura coverage using the repository's configured settings:
 dotnet test PayLink.slnx --configuration Release --collect:"XPlat Code Coverage" --settings PayLink.Tests\coverlet.runsettings
 ```
 
-The CI workflow uploads the generated Cobertura XML reports as a workflow artifact. The merged 90.61% result documented in the Phase 2 report is a separately calculated result for the selected source scope; it should not be described as a solution-wide percentage.
+The CI workflow uploads the Cobertura XML reports and prints the domain-logic line coverage (`Domain/` and `Application/` folders, migrations excluded) in the run summary via `scripts/coverage_summary.py`. Quote only the number from the latest CI run.
 
 ## Deployment Script
 
@@ -173,20 +173,39 @@ The Payment Core coordinates payment processing across the wallet, biller adapte
 - Confirmed successful payments settle held funds.
 - Confirmed biller refusals trigger a wallet release.
 - Uncertain biller or wallet outcomes remain in the `Unknown` state to avoid incorrectly reporting a final result.
-- Final payment events are published only after a confirmed `Completed` or `Refunded` outcome.
+- Final payment events are published after confirmed `Completed`, `Failed`, or `Refunded` outcomes.
+
+## Notifications
+
+Payment completion, failure, and refund outcomes are published to the notification pipeline. With `Messaging:Enabled=true`, events are sent through RabbitMQ and handled by the background notification consumer; otherwise the in-process background queue is used for local development.
+
+- SMS and Push use configurable HTTP notification gateways; the previous logging-only fake sender is not registered.
+- Each gateway receives `POST` JSON with `to`, `message`, and `channel` fields. A configured API key is sent as a Bearer token.
+- Provider endpoints must use HTTPS. HTTP is permitted only for localhost development.
+- Delivery attempts and outcomes are persisted in PostgreSQL (`notification_delivery`) when Payment Core persistence is enabled.
+- Delivery retries are bounded to four attempts. A missing endpoint or non-success provider response is a failed delivery, never a false success.
+
+Set `NOTIFICATIONS_SMS_ENDPOINT`, `NOTIFICATIONS_SMS_API_KEY`, `NOTIFICATIONS_PUSH_ENDPOINT`, and `NOTIFICATIONS_PUSH_API_KEY` in `.env` to connect real provider gateways. The gateway must translate the common request contract to the selected SMS or push vendor. Real-world delivery requires valid provider endpoints and credentials; they are not included in source control. Notification publishing currently uses RabbitMQ delivery rather than a transactional database Outbox, so a broker outage at publish time can still result in a lost notification event even though it does not fail the payment.
 
 ## Reconciliation
 
-Reconciliation compares persisted PayLink payment records with biller settlement reports.
+Reconciliation compares persisted PayLink payment records for a biller and UTC settlement day with the submitted settlement CSV.
 
-- Payment records are loaded from the Payment Core database.
-- Settlement reports are parsed using their reference and amount fields.
-- Duplicate references are reported instead of causing reconciliation to fail.
-- The current biller payment reference uses the payment GUID in `N` format.
-- Reconciliation reports differences; it does not independently move or refund money.
+- The production source reads Payment Core records from PostgreSQL and matches references using the same GUID string format used by payment events.
+- Both synchronous and RabbitMQ asynchronous reconciliation paths persist reports through `IReconciliationReportStore` in PostgreSQL (`reconciliation_report`).
+- `GET /api/admin/reconciliation/reports/{id}` retrieves a persisted report; the async endpoint returns its report URL after queueing.
+- Duplicate references, missing records, status mismatches, and amount mismatches are reported; reconciliation never moves or refunds money.
+- The in-memory report store and empty payment source are registered only when no Payment Core connection string is configured, for isolated development/tests. They are not durable production storage.
 
-**Implementation limitations:** Reconciliation report storage remains in-memory, and notification delivery does not yet use a transactional Outbox. Unresolved `Unknown` payments require subsequent reconciliation or operational review.
+Settlement CSV currently expects the header `reference,amount` and invariant decimal amounts. Unresolved `Unknown` payments require subsequent reconciliation or operational review.
 
 ## Operational Note
 
 A successful container startup or health endpoint response confirms service readiness at that point; it does not prove that every payment scenario has passed. CI success, local deployment, and rollback execution are separate claims and should be supported by their corresponding workflow logs or runtime evidence.
+
+## More documentation
+
+- Hard cases to tests: `docs/hard-cases-test-matrix.md`; TDD history: `docs/tdd-evidence.md`; patterns: `docs/design-patterns-catalogue.md`.
+- Load test: `tests/load/payments.k6.js` and `docs/performance-test.md`.
+- Regenerate the OpenAPI file from the running stack: `bash scripts/export-openapi.sh`.
+- Known gaps: `docs/known-gaps.md`.

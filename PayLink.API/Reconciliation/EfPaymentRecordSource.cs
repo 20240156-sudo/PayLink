@@ -31,7 +31,7 @@ public sealed class EfPaymentRecordSource(PaymentCoreDbContext db) : IPaymentRec
             .ToListAsync(ct);
 
         return rows.Select(payment => new PaymentRecord(
-            payment.Id.ToString("N"),
+            payment.Id.ToString(),
             payment.Amount,
             payment.Status switch
             {

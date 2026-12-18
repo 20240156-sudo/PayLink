@@ -28,11 +28,20 @@ Adopt a **Hexagonal Modular Monolith** architecture.
 
 ## Alternatives Considered
 
-### Microservices Architecture
-Rejected because it introduces distributed transactions, service discovery, deployment complexity, and additional infrastructure that are unnecessary for the current project scope.
+| Criterion | Hexagonal modular monolith (chosen) | Microservices | Plain layered monolith |
+|---|---|---|---|
+| Money consistency (hold, charge, ledger in one transaction) | One database transaction | Distributed transactions or sagas | One database transaction |
+| Adding a biller | New adapter plus configuration | New adapter, possibly a new service | Edits spread across layers |
+| Performance (100 payments/s target) | In-process calls | Network hop per call | In-process calls |
+| Availability | Single deployable; mitigated by health checks and rollback | Failure isolation per service | Single deployable |
+| Modifiability | Ports and adapters keep biller details out of the core | High, but with high operational cost | Low: business rules and persistence couple |
+| Operational cost for a student project on one laptop | Low | High (discovery, many images, tracing) | Low |
 
-### Traditional Layered Monolith
-Rejected because insufficient module boundaries could tightly couple business rules, persistence, and external integrations.
+### Microservices
+Rejected: it would force distributed transactions around wallet holds and payments and add infrastructure the project does not need.
+
+### Layered monolith
+Rejected: without enforced ports, biller protocols and persistence leak into business rules, which breaks the "adding a biller touches only Biller Integration" target.
 
 ## Consequences
 
@@ -50,9 +59,8 @@ Rejected because insufficient module boundaries could tightly couple business ru
 - Future extraction of modules requires careful handling of data ownership and communication contracts.
 
 ## Implementation Status
-- The application follows a modular structure.
+- Modular structure: `PayLink.Wallet` (accounts, wallet, fees, fraud, catalog) and `PayLink.API` (payment core, billers, notifications, reconciliation).
 - Biller communication uses the `IBillerAdapter` abstraction.
-- RabbitMQ infrastructure and asynchronous consumers are implemented for Notifications and Reconciliation.
-- Docker Compose defines the local application environment.
-- Reconciliation currently uses an empty payment-record source placeholder; integration with real payment records remains pending.
-- Reconciliation reports are currently stored in memory and are not persistent across application restarts.
+- Notifications and Reconciliation run through RabbitMQ consumers (docker compose service `rabbitmq`).
+- Reconciliation reads Payment Core records from PostgreSQL and persists reports in `reconciliation_report`; the in-memory store is only a fallback when no connection string is set.
+- Docker Compose defines the full local stack; `scripts/deploy.sh` deploys with a health check and rollback.
