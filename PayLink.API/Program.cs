@@ -1,12 +1,14 @@
+using Microsoft.EntityFrameworkCore;
+using PayLink.API.Billers;
+using PayLink.API.Messaging;
+using PayLink.API.Notifications;
 using PayLink.API.PaymentCore.Application;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Infrastructure;
-using PayLink.API.Messaging;
-using PayLink.API.Billers;
-using PayLink.API.WalletApi;
-using PayLink.API.Notifications;
 using PayLink.API.Reconciliation;
+using PayLink.API.WalletApi;
+using PayLink.Wallet.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +40,14 @@ builder.Services.AddMessaging(builder.Configuration);
 builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
 
 var app = builder.Build();
+
+// Part D: a fresh deployment needs the wallet tables before serving requests.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+    await db.Database.MigrateAsync();
+}
 
 // OpenAPI.
 app.MapOpenApi();
