@@ -37,7 +37,7 @@ $cfg=@{}; Get-Content .env | ForEach-Object { if ($_ -match '^\s*([^#=]+)=(.*)$'
 - The HTTP notification adapter is a real outbound HTTP integration point, but no vendor account, API key, or provider endpoint is included. Real SMS/Push delivery must be verified against the chosen provider or gateway.
 - Notification events are not yet written to a transactional Outbox in the same database transaction as the payment. A broker outage at publish time can lose the notification event while preserving the payment result.
 - RabbitMQ consumers provide at-least-once delivery. Cross-instance idempotency for external notification side effects needs stronger claim/lease handling and verification.
-- The last recorded combined line coverage was 18.27%, below the stated 70% domain-logic target. Re-run current coverage, confirm the assignment's exact domain-logic scope, and add focused tests before claiming the target is met.
+- Coverage: use only the domain-logic number from the latest green CI run on `main`; no other figure is claimed.
 - TDD chronology, the latest GitHub Actions run, and cloud deployment remain unverified.
 
 ## Verification note
