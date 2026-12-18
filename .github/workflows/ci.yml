@@ -25,6 +25,7 @@ jobs:
       POSTGRES_USER: paylink_user
       POSTGRES_PASSWORD: paylink_ci_password
       ConnectionStrings__Default: "Host=localhost;Port=5432;Database=PayLinkDB;Username=paylink_user;Password=paylink_ci_password"
+      PAYLINK_TEST_RABBITMQ_PASSWORD: paylink_ci_test_password
 
     services:
       postgres:
@@ -37,6 +38,19 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U paylink_user -d PayLinkDB"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: paylink
+          RABBITMQ_DEFAULT_PASS: paylink_ci_test_password
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -99,7 +113,6 @@ jobs:
       - name: Domain-logic coverage gate
         if: always()
         env:
-          # Brief requires >70% on domain logic. Set to 70 to make the pipeline fail below it.
           COVERAGE_MIN: "70"
         run: python3 scripts/coverage_summary.py
 

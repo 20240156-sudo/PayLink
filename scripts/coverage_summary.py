@@ -1,36 +1,84 @@
 #!/usr/bin/env python3
-"""Line coverage for domain logic (Domain/ and Application/ folders), from Cobertura XML.
 
-Usage: python3 scripts/coverage_summary.py [min_percent]
-Writes coverage-domain.md and appends it to $GITHUB_STEP_SUMMARY. Exit 1 if min_percent > 0 and not met.
-"""
-import glob, os, sys, xml.etree.ElementTree as ET
+import glob
+import os
+import sys
+import xml.etree.ElementTree as ET
 
-minimum = float(sys.argv[1]) if len(sys.argv) > 1 else float(os.environ.get("COVERAGE_MIN", "0"))
-DOMAIN_MARKERS = ("/Domain/", "/Application/")
-rows, tc, tv, ac, av = [], 0, 0, 0, 0
-for path in sorted(glob.glob("**/TestResults/**/coverage.cobertura.xml", recursive=True)):
+minimum = float(
+    sys.argv[1] if len(sys.argv) > 1
+    else os.environ.get("COVERAGE_MIN", "0")
+)
+
+reports = {}
+
+for path in sorted(glob.glob(
+    "**/TestResults/**/coverage.cobertura.xml",
+    recursive=True
+)):
     root = ET.parse(path).getroot()
-    c = v = 0
+    project = path.replace("\\", "/").split("/")[0]
+    lines = {}
+
     for cls in root.iter("class"):
-        name = "/" + cls.get("filename", "").replace("\\", "/")
-        counted = any(m in name for m in DOMAIN_MARKERS)
+        filename = cls.get("filename", "").replace("\\", "/").lstrip("/")
+
+        if filename.startswith("PayLink.Wallet/"):
+            filename = filename[len("PayLink.Wallet/"):]
+
+        parts = filename.split("/")
+
+        if not any(part in ("Domain", "Application") for part in parts):
+            continue
+
         for line in cls.iter("line"):
-            ac, av = ac + (line.get("hits") != "0"), av + 1
-            if counted:
-                v += 1
-                c += line.get("hits") != "0"
-    tc, tv = tc + c, tv + v
-    rows.append(f"| {path.split('/')[0]} | {c}/{v} | {100 * c / max(v, 1):.1f}% |")
-pct = 100 * tc / max(tv, 1)
-out = ["## Domain-logic line coverage (Domain/ + Application/ folders, migrations excluded)", "",
-       "| Test project | Lines | Coverage |", "|---|---|---|", *rows,
-       f"| **Domain total** | {tc}/{tv} | **{pct:.1f}%** |", "",
-       f"All measured code (for reference): {100 * ac / max(av, 1):.1f}%.",
-       f"Threshold: {minimum:.0f}% ({'met' if pct >= minimum else 'NOT met'})."]
-text = "\n".join(out)
-print(text)
-open("coverage-domain.md", "w").write(text)
-if os.environ.get("GITHUB_STEP_SUMMARY"):
-    open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n" + text + "\n")
+            key = (filename, line.get("number"))
+            hit = int(line.get("hits", "0")) > 0
+            lines[key] = lines.get(key, False) or hit
+
+    reports[project] = lines
+
+all_lines = {}
+rows = []
+
+for project, lines in sorted(reports.items()):
+    covered = sum(lines.values())
+    total = len(lines)
+
+    rows.append(
+        f"| {project} | {covered}/{total} | "
+        f"{100 * covered / max(total, 1):.2f}% |"
+    )
+
+    for key, hit in lines.items():
+        all_lines[key] = all_lines.get(key, False) or hit
+
+covered = sum(all_lines.values())
+total = len(all_lines)
+pct = 100 * covered / max(total, 1)
+
+out = [
+    "## Domain and Application line coverage (unique source lines)",
+    "",
+    "| Test project | Covered / Total | Coverage |",
+    "|---|---:|---:|",
+    *rows,
+    f"| **Unique total** | **{covered}/{total}** | **{pct:.2f}%** |",
+    "",
+    f"Threshold: {minimum:.0f}% "
+    f"({'met' if pct >= minimum else 'NOT met'})."
+]
+
+report = "\n".join(out)
+print(report)
+
+with open("coverage-domain.md", "w", encoding="utf-8") as f:
+    f.write(report + "\n")
+
+summary = os.environ.get("GITHUB_STEP_SUMMARY")
+
+if summary:
+    with open(summary, "a", encoding="utf-8") as f:
+        f.write("\n" + report + "\n")
+
 sys.exit(1 if minimum > 0 and pct < minimum else 0)
