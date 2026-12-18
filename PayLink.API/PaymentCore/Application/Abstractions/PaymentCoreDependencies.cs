@@ -7,6 +7,11 @@ public interface IPaymentFraudChecker
         Guid customerId,
         decimal amount,
         CancellationToken cancellationToken = default);
+
+    Task<FraudCheckResult> EvaluateAsync(
+        Guid customerId, Guid serviceId, Guid paymentId, decimal amount,
+        CancellationToken cancellationToken = default)
+        => EvaluateAsync(customerId, amount, cancellationToken);
 }
 
 public record FraudCheckResult(
@@ -20,6 +25,11 @@ public interface IPaymentFeeCalculator
         string billerCode,
         decimal amount,
         CancellationToken cancellationToken = default);
+
+    Task<FeeCalculationResult> CalculateAsync(
+        Guid serviceId, string billerCode, decimal amount,
+        CancellationToken cancellationToken = default)
+        => CalculateAsync(billerCode, amount, cancellationToken);
 }
 
 public record FeeCalculationResult(
@@ -60,6 +70,7 @@ public interface IBillerGateway
 
 public record BillerPaymentRequest(
     Guid PaymentId,
+    Guid ServiceId,
     string BillerCode,
     decimal Amount,
     string Currency,
