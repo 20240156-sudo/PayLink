@@ -1,11 +1,14 @@
 
+using PayLink.API.Billers;
+using PayLink.API.Notifications;
 using PayLink.API.PaymentCore.Application;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Application.Contracts;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Domain;
-using PayLink.API.Notifications;
+using PayLink.Tests.Billers;
 using Xunit;
+using BillerPaymentRequest = PayLink.API.PaymentCore.Application.Abstractions.BillerPaymentRequest;
 
 namespace PayLink.Tests.PaymentCore.Application;
 
@@ -349,6 +352,74 @@ public class PaymentOrchestratorTests
         Assert.Equal(first, second);
     }
 
+    // 15. Hard Case 3: AquaCo refusal releases funds, marks Refunded, and publishes failure notification.
+    [Fact]
+    public async Task AquaCoRefusal_ShouldReleaseFunds_BecomeRefunded_AndPublishNotification()
+    {
+        var wallet = new FakeWallet();
+        var eventPublisher = new FakePaymentEventPublisher();
+        var aquaHandler = StubHandler.Returning(
+            StubHandler.Xml("<PayResponse><Result>ERR</Result><Code>AQ-101</Code></PayResponse>"));
+
+        var aquaAdapter = new AquaCoAdapter(
+            new HttpClient(aquaHandler) { BaseAddress = new Uri("http://aquaco.test/") },
+            TimeSpan.FromSeconds(5));
+        var gateway = new BillerGateway(new BillerAdapterFactory([aquaAdapter]));
+
+        var orchestrator = new PaymentOrchestrator(
+            new FakeRepository(),
+            new IdempotencyService(new FakeIdempotencyStore()),
+            new FakeFraudChecker(),
+            new FakeFeeCalculator(),
+            wallet,
+            gateway,
+            eventPublisher);
+
+        var request = new CreatePaymentRequest(
+            Guid.NewGuid(),
+            "AQUACO",
+            250m,
+            "EGP",
+            new Dictionary<string, string> { ["meterNumber"] = "AQ-SUB-1" })
+        {
+            BillerId = Guid.NewGuid(),
+            ServiceId = Guid.NewGuid(),
+            CustomerContact = "customer@example.com"
+        };
+
+        var result = await orchestrator.CreatePaymentAsync(
+            request, "aquaco-refusal-key");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PaymentStatus.Refunded, result.Payment!.Status);
+        Assert.True(wallet.ReleaseCalled);
+        Assert.Equal(
+            "The payment amount is higher than the water bill amount.",
+            wallet.LastReleaseReason);
+        Assert.True(eventPublisher.PublishCalled);
+        Assert.NotNull(eventPublisher.LastPublished);
+        Assert.Equal(PaymentOutcome.Failed, eventPublisher.LastPublished!.Outcome);
+        Assert.Equal(
+            "The payment amount is higher than the water bill amount.",
+            eventPublisher.LastPublished.Reason);
+    }
+
+    // 16. Missing BillerId or ServiceId returns INVALID_BILLER_SERVICE without holding funds.
+    [Fact]
+    public async Task MissingBillerOrServiceId_ShouldReturnInvalidBillerService()
+    {
+        var wallet = new FakeWallet();
+        var orchestrator = CreateOrchestrator(wallet, new FakeBiller());
+        var request = ValidRequest() with { BillerId = Guid.Empty };
+
+        var result = await orchestrator.CreatePaymentAsync(
+            request, "missing-biller-id-key");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("INVALID_BILLER_SERVICE", result.Error!.Code);
+        Assert.False(wallet.HoldCalled);
+    }
+
     private static PaymentOrchestrator CreateOrchestrator(
         FakeWallet wallet,
         FakeBiller biller)
@@ -372,6 +443,8 @@ public class PaymentOrchestratorTests
             "EGP",
             new Dictionary<string, string>())
         {
+            BillerId = Guid.NewGuid(),
+            ServiceId = Guid.NewGuid(),
             CustomerContact = "test@example.com"
         };
     }
@@ -379,10 +452,17 @@ public class PaymentOrchestratorTests
     // Fake Payment Event Publisher
     private sealed class FakePaymentEventPublisher : IPaymentEventPublisher
     {
+        public bool PublishCalled { get; private set; }
+        public PaymentFinished? LastPublished { get; private set; }
+
         public Task PublishAsync(
             PaymentFinished payment,
             CancellationToken ct = default)
-            => Task.CompletedTask;
+        {
+            PublishCalled = true;
+            LastPublished = payment;
+            return Task.CompletedTask;
+        }
     }
 
     // Fake Repository
@@ -409,6 +489,9 @@ public class PaymentOrchestratorTests
     {
         public Task<FraudCheckResult> EvaluateAsync(
             Guid customerId,
+            Guid serviceId,
+            Guid? agentId,
+            string paymentReference,
             decimal amount,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new FraudCheckResult(true));
@@ -418,6 +501,9 @@ public class PaymentOrchestratorTests
     {
         public Task<FraudCheckResult> EvaluateAsync(
             Guid customerId,
+            Guid serviceId,
+            Guid? agentId,
+            string paymentReference,
             decimal amount,
             CancellationToken cancellationToken = default)
             => Task.FromResult(
@@ -428,7 +514,8 @@ public class PaymentOrchestratorTests
     private sealed class FakeFeeCalculator : IPaymentFeeCalculator
     {
         public Task<FeeCalculationResult> CalculateAsync(
-            string billerCode,
+            Guid billerId,
+            Guid serviceId,
             decimal amount,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new FeeCalculationResult(5m, amount + 5m));
@@ -437,7 +524,8 @@ public class PaymentOrchestratorTests
     private sealed class InvalidFeeCalculator : IPaymentFeeCalculator
     {
         public Task<FeeCalculationResult> CalculateAsync(
-            string billerCode,
+            Guid billerId,
+            Guid serviceId,
             decimal amount,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new FeeCalculationResult(-5m, amount - 5m));
@@ -449,6 +537,8 @@ public class PaymentOrchestratorTests
         public bool HoldCalled { get; private set; }
         public bool ReleaseCalled { get; private set; }
         public bool SettleCalled { get; private set; }
+        public string? LastReleaseReason { get; private set; }
+        public decimal? LastSettledFeeAmount { get; private set; }
 
         public bool ThrowOnHold { get; set; }
         public bool ThrowOnRelease { get; set; }
@@ -475,9 +565,11 @@ public class PaymentOrchestratorTests
 
         public Task<WalletOperationResult> ReleaseFundsAsync(
             Guid paymentId,
+            string reason,
             CancellationToken cancellationToken = default)
         {
             ReleaseCalled = true;
+            LastReleaseReason = reason;
 
             if (ThrowOnRelease)
                 throw new InvalidOperationException("Release failed.");
@@ -487,9 +579,11 @@ public class PaymentOrchestratorTests
 
         public Task<WalletOperationResult> SettleFundsAsync(
             Guid paymentId,
+            decimal feeAmount,
             CancellationToken cancellationToken = default)
         {
             SettleCalled = true;
+            LastSettledFeeAmount = feeAmount;
 
             if (ThrowOnSettle)
                 throw new InvalidOperationException("Settlement failed.");

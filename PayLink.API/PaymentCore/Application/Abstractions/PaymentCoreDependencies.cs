@@ -1,32 +1,33 @@
 namespace PayLink.API.PaymentCore.Application.Abstractions;
 
-// Fraud - owned by Teammate B
 public interface IPaymentFraudChecker
 {
     Task<FraudCheckResult> EvaluateAsync(
         Guid customerId,
+        Guid serviceId,
+        Guid? agentId,
+        string paymentReference,
         decimal amount,
         CancellationToken cancellationToken = default);
 }
 
-public record FraudCheckResult(
+public sealed record FraudCheckResult(
     bool IsApproved,
     string? Reason = null);
 
-// Fees - owned by Teammate B
 public interface IPaymentFeeCalculator
 {
     Task<FeeCalculationResult> CalculateAsync(
-        string billerCode,
+        Guid billerId,
+        Guid serviceId,
         decimal amount,
         CancellationToken cancellationToken = default);
 }
 
-public record FeeCalculationResult(
+public sealed record FeeCalculationResult(
     decimal FeeAmount,
     decimal TotalAmount);
 
-// Wallet - owned by Teammate B
 public interface IWalletPaymentGateway
 {
     Task<WalletOperationResult> HoldFundsAsync(
@@ -38,19 +39,20 @@ public interface IWalletPaymentGateway
 
     Task<WalletOperationResult> ReleaseFundsAsync(
         Guid paymentId,
+        string reason,
         CancellationToken cancellationToken = default);
 
     Task<WalletOperationResult> SettleFundsAsync(
         Guid paymentId,
+        decimal feeAmount,
         CancellationToken cancellationToken = default);
 }
 
-public record WalletOperationResult(
+public sealed record WalletOperationResult(
     bool Succeeded,
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
-// Biller - owned by Teammate C
 public interface IBillerGateway
 {
     Task<BillerPaymentResult> PayAsync(
@@ -58,7 +60,7 @@ public interface IBillerGateway
         CancellationToken cancellationToken = default);
 }
 
-public record BillerPaymentRequest(
+public sealed record BillerPaymentRequest(
     Guid PaymentId,
     string BillerCode,
     decimal Amount,
@@ -73,7 +75,7 @@ public enum BillerPaymentStatus
     Timeout
 }
 
-public record BillerPaymentResult(
+public sealed record BillerPaymentResult(
     BillerPaymentStatus Status,
     string? BillerReference = null,
     string? RefusalReason = null);

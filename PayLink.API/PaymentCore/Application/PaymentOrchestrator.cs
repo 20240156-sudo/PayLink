@@ -108,6 +108,9 @@ public class PaymentOrchestrator
         {
             fraud = await _fraudChecker.EvaluateAsync(
                 request.CustomerId,
+                request.ServiceId,
+                request.AgentId,
+                idempotencyKey,
                 request.Amount,
                 cancellationToken);
 
@@ -120,8 +123,19 @@ public class PaymentOrchestrator
                     fraud.Reason ?? "Payment rejected by fraud check."));
             }
 
+            if (request.BillerId == Guid.Empty ||
+                request.ServiceId == Guid.Empty)
+            {
+                await AbandonKeyAsync(idempotencyKey, request);
+
+                return Failure(new PaymentError(
+                    "INVALID_BILLER_SERVICE",
+                    "Valid BillerId and ServiceId are required."));
+            }
+
             fees = await _feeCalculator.CalculateAsync(
-                request.BillerCode,
+                request.BillerId,
+                request.ServiceId,
                 request.Amount,
                 cancellationToken);
 
@@ -152,7 +166,14 @@ public class PaymentOrchestrator
         // 4. Create and persist payment.
         var payment = new Payment(
             request.Amount,
-            request.Currency);
+            request.Currency,
+            request.CustomerId,
+            request.BillerId,
+            request.ServiceId,
+            request.AgentId,
+            request.BillerCode,
+            fees.FeeAmount,
+            request.CustomerContact);
 
         await _repository.AddAsync(
             payment,
@@ -196,6 +217,7 @@ public class PaymentOrchestrator
 
         if (!hold.Succeeded)
         {
+            payment.SetFailureReason(hold.ErrorMessage);
             payment.TransitionTo(PaymentStatus.Rejected);
 
             await SaveCriticalStateAsync(payment);
@@ -262,6 +284,7 @@ public class PaymentOrchestrator
         }
 
         // 8. Handle biller response.
+        payment.SetBillerReference(billerResult.BillerReference);
         PaymentOrchestrationResult result;
 
         switch (billerResult.Status)
@@ -274,6 +297,7 @@ public class PaymentOrchestrator
                     {
                         settlement = await _wallet.SettleFundsAsync(
                             payment.Id,
+                            fees.FeeAmount,
                             cancellationToken);
                     }
                     catch (Exception)
@@ -286,6 +310,7 @@ public class PaymentOrchestrator
 
                     if (!settlement.Succeeded)
                     {
+                        payment.SetFailureReason(settlement.ErrorMessage);
                         payment.TransitionTo(PaymentStatus.Unknown);
 
                         await SaveCriticalStateAsync(payment);
@@ -310,6 +335,7 @@ public class PaymentOrchestrator
 
             case BillerPaymentStatus.Refused:
                 {
+                    payment.SetFailureReason(billerResult.RefusalReason);
                     payment.TransitionTo(PaymentStatus.Failed);
 
                     await SaveCriticalStateAsync(payment);
@@ -320,6 +346,8 @@ public class PaymentOrchestrator
                     {
                         release = await _wallet.ReleaseFundsAsync(
                             payment.Id,
+                            billerResult.RefusalReason
+                                ?? "Biller refused the payment.",
                             cancellationToken);
                     }
                     catch (Exception)
@@ -356,6 +384,7 @@ public class PaymentOrchestrator
             case BillerPaymentStatus.Timeout:
             default:
                 {
+                    payment.SetFailureReason(billerResult.RefusalReason);
                     payment.TransitionTo(PaymentStatus.Unknown);
 
                     await SaveCriticalStateAsync(payment);
@@ -377,15 +406,20 @@ public class PaymentOrchestrator
     payment,
     result);
 
-        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Failed)
+        if (payment.Status is
+            PaymentStatus.Completed or
+            PaymentStatus.Failed or
+            PaymentStatus.Refunded)
         {
             var outcome = payment.Status == PaymentStatus.Completed
                 ? PaymentOutcome.Completed
                 : PaymentOutcome.Failed;
 
-            var reason = payment.Status == PaymentStatus.Failed
-                ? billerResult.RefusalReason ?? "Biller refused payment."
-                : null;
+            var reason = payment.Status is
+                PaymentStatus.Failed or PaymentStatus.Refunded
+                    ? billerResult.RefusalReason
+                        ?? "Payment failed and funds were released."
+                    : null;
 
             try
             {
@@ -399,7 +433,7 @@ public class PaymentOrchestrator
             }
             catch (Exception)
             {
-                // Notification failure must not change the payment result.
+                // Notification failure must never fail a payment.
             }
         }
 
