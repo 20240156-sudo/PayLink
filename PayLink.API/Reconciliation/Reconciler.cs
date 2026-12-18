@@ -16,7 +16,8 @@ public enum DifferenceType
     MissingAtBiller,
     AmountMismatch,
     StatusMismatch,
-    DuplicateInFile
+    DuplicateInFile,
+    DuplicateInPayLink
 }
 
 public sealed record Difference(string Reference, DifferenceType Type, string Details);
@@ -51,11 +52,32 @@ public static class SettlementFile
 public static class Reconciler
 {
     public static IReadOnlyList<Difference> Compare(
-        IReadOnlyList<PaymentRecord> records, IReadOnlyList<SettlementLine> settled)
+        IReadOnlyList<PaymentRecord> records,
+        IReadOnlyList<SettlementLine> settled)
     {
         var differences = new List<Difference>();
-        var ours = records.ToDictionary(r => r.Reference);
-        var seen = new HashSet<string>();
+
+        var duplicateReferences = records
+            .GroupBy(record => record.Reference, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var reference in duplicateReferences)
+        {
+            differences.Add(new Difference(
+                reference,
+                DifferenceType.DuplicateInPayLink,
+                "PayLink contains more than one payment with this reference."));
+        }
+
+        var ours = records
+            .GroupBy(record => record.Reference, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(),
+                StringComparer.OrdinalIgnoreCase);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var line in settled)
         {
@@ -68,13 +90,18 @@ public static class Reconciler
                 continue;
             }
 
+            if (duplicateReferences.Contains(line.Reference))
+            {
+                Add(DifferenceType.DuplicateInPayLink, "The matching PayLink reference is duplicated.");
+                continue;
+            }
+
             if (!ours.TryGetValue(line.Reference, out var record))
             {
                 Add(DifferenceType.MissingInPayLink, "The biller has a payment that PayLink does not.");
                 continue;
             }
 
-            // Hard case 7: e.g. Failed in PayLink but received by the biller.
             if (record.Status != RecordStatus.Completed)
                 Add(DifferenceType.StatusMismatch, $"PayLink status is {record.Status}; the biller received it.");
 
@@ -84,8 +111,14 @@ public static class Reconciler
         }
 
         differences.AddRange(records
-            .Where(r => r.Status == RecordStatus.Completed && !seen.Contains(r.Reference))
-            .Select(r => new Difference(r.Reference, DifferenceType.MissingAtBiller, "Completed here, not in the file.")));
+            .Where(record =>
+                record.Status == RecordStatus.Completed &&
+                !seen.Contains(record.Reference) &&
+                !duplicateReferences.Contains(record.Reference))
+            .Select(record => new Difference(
+                record.Reference,
+                DifferenceType.MissingAtBiller,
+                "Completed here, not in the file.")));
 
         return differences;
     }

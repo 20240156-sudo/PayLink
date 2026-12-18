@@ -16,6 +16,17 @@ public class CreatePaymentRequestValidatorTests
         Assert.Null(result);
     }
 
+
+    [Fact]
+    public void Validate_WithMissingServiceId_ShouldReturnError()
+    {
+        var request = ValidRequest() with { ServiceId = Guid.Empty };
+
+        var result = CreatePaymentRequestValidator.Validate(request);
+
+        Assert.Equal("INVALID_SERVICE", result?.Code);
+    }
+
     [Fact]
     public void Validate_WithInvalidAmount_ShouldReturnError()
     {
@@ -116,6 +127,7 @@ public class CreatePaymentRequestValidatorTests
             "EGP",
             new Dictionary<string, string>())
         {
+            ServiceId = Guid.NewGuid(),
             CustomerContact = "test@example.com"
         };
     }

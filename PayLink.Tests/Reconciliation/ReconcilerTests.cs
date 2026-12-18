@@ -112,7 +112,7 @@ public class ReconcilerTests
     }
 
     [Fact]
-    public void DuplicatePaymentReferencesInPayLink_ThrowException()
+    public void DuplicatePaymentReferencesInPayLink_AreReported()
     {
         PaymentRecord[] records =
         [
@@ -120,8 +120,10 @@ public class ReconcilerTests
             new("P-1", 100m, RecordStatus.Completed)
         ];
 
-        Assert.Throws<ArgumentException>(
-            () => Reconciler.Compare(records, []));
+        var difference = Assert.Single(Reconciler.Compare(records, []));
+
+        Assert.Equal("P-1", difference.Reference);
+        Assert.Equal(DifferenceType.DuplicateInPayLink, difference.Type);
     }
 
     [Fact]

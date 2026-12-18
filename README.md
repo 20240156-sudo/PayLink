@@ -162,6 +162,30 @@ Rollback depends on a previously recorded image tag being available. A first dep
 - `.github/workflows/ci.yml` – GitHub Actions CI and main-branch deployment workflow.
 - `docker-compose.yml` – local multi-container environment.
 - `scripts/deploy.sh` – local deployment, health-check, and rollback script.
+## Payment Core Integration
+
+The Payment Core coordinates payment processing across the wallet, biller adapters, and persistence layers.
+
+- Payment requests include a `ServiceId` that identifies the selected catalog service.
+- The selected service's required fields determine the subscriber information sent to the biller.
+- Payment records and idempotency data are persisted through Entity Framework Core.
+- Wallet funds are held before the biller is called.
+- Confirmed successful payments settle held funds.
+- Confirmed biller refusals trigger a wallet release.
+- Uncertain biller or wallet outcomes remain in the `Unknown` state to avoid incorrectly reporting a final result.
+- Final payment events are published only after a confirmed `Completed` or `Refunded` outcome.
+
+## Reconciliation
+
+Reconciliation compares persisted PayLink payment records with biller settlement reports.
+
+- Payment records are loaded from the Payment Core database.
+- Settlement reports are parsed using their reference and amount fields.
+- Duplicate references are reported instead of causing reconciliation to fail.
+- The current biller payment reference uses the payment GUID in `N` format.
+- Reconciliation reports differences; it does not independently move or refund money.
+
+**Implementation limitations:** Reconciliation report storage remains in-memory, and notification delivery does not yet use a transactional Outbox. Unresolved `Unknown` payments require subsequent reconciliation or operational review.
 
 ## Operational Note
 

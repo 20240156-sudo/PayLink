@@ -100,6 +100,10 @@ public class PaymentOrchestrator
                     "Could not retrieve the original payment response."));
         }
 
+        // Allocate the payment reference before fraud evaluation so velocity
+        // tracking and the eventual persisted payment share the same identity.
+        var paymentId = Guid.NewGuid();
+
         // 3. Fraud and fee checks.
         FraudCheckResult fraud;
         FeeCalculationResult fees;
@@ -107,9 +111,7 @@ public class PaymentOrchestrator
         try
         {
             fraud = await _fraudChecker.EvaluateAsync(
-                request.CustomerId,
-                request.Amount,
-                cancellationToken);
+                request.CustomerId, request.ServiceId, paymentId, request.Amount, cancellationToken);
 
             if (!fraud.IsApproved)
             {
@@ -121,9 +123,7 @@ public class PaymentOrchestrator
             }
 
             fees = await _feeCalculator.CalculateAsync(
-                request.BillerCode,
-                request.Amount,
-                cancellationToken);
+                request.ServiceId, request.BillerCode, request.Amount, cancellationToken);
 
             if (fees.FeeAmount < 0 ||
                 fees.TotalAmount != request.Amount + fees.FeeAmount)
@@ -151,8 +151,14 @@ public class PaymentOrchestrator
 
         // 4. Create and persist payment.
         var payment = new Payment(
+            request.CustomerId,
+            request.ServiceId,
+            request.BillerCode,
             request.Amount,
-            request.Currency);
+            fees.FeeAmount,
+            fees.TotalAmount,
+            request.Currency,
+            paymentId);
 
         await _repository.AddAsync(
             payment,
@@ -232,6 +238,7 @@ public class PaymentOrchestrator
             billerResult = await _biller.PayAsync(
                 new BillerPaymentRequest(
                     payment.Id,
+                    request.ServiceId,
                     request.BillerCode,
                     request.Amount,
                     request.Currency,
@@ -260,6 +267,9 @@ public class PaymentOrchestrator
 
             return unknownResult;
         }
+
+        // Persist the external reference for reconciliation and support.
+        payment.SetBillerReference(billerResult.BillerReference);
 
         // 8. Handle biller response.
         PaymentOrchestrationResult result;
@@ -333,20 +343,23 @@ public class PaymentOrchestrator
                     if (release.Succeeded)
                     {
                         payment.TransitionTo(PaymentStatus.Refunded);
-
+                        await SaveCriticalStateAsync(payment);
+                    }
+                    else
+                    {
+                        // Biller refusal is known, but wallet release is not confirmed.
+                        payment.TransitionTo(PaymentStatus.Unknown);
                         await SaveCriticalStateAsync(payment);
                     }
 
                     result = Failure(
                         new PaymentError(
-                            release.Succeeded
-                                ? "BILLER_REFUSED"
-                                : "RELEASE_FAILED",
+                            release.Succeeded ? "BILLER_REFUSED" : "RELEASE_UNKNOWN",
                             release.Succeeded
                                 ? billerResult.RefusalReason
                                     ?? "Biller refused payment. Funds released."
                                 : "Biller refused payment, but fund release "
-                                    + "could not be confirmed."),
+                                    + "could not be confirmed. Funds remain unresolved."),
                         payment);
 
                     break;
@@ -377,13 +390,13 @@ public class PaymentOrchestrator
     payment,
     result);
 
-        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Failed)
+        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Refunded)
         {
             var outcome = payment.Status == PaymentStatus.Completed
                 ? PaymentOutcome.Completed
                 : PaymentOutcome.Failed;
 
-            var reason = payment.Status == PaymentStatus.Failed
+            var reason = payment.Status == PaymentStatus.Refunded
                 ? billerResult.RefusalReason ?? "Biller refused payment."
                 : null;
 
