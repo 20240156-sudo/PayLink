@@ -203,11 +203,18 @@ Settlement CSV currently expects the header `reference,amount` and invariant dec
 
 A successful container startup or health endpoint response confirms service readiness at that point; it does not prove that every payment scenario has passed. CI success, local deployment, and rollback execution are separate claims and should be supported by their corresponding workflow logs or runtime evidence.
 
-## More documentation
+## More Documentation
 
-- Hard cases to tests: `docs/hard-cases-test-matrix.md`; TDD history: `docs/tdd-evidence.md`; patterns: `docs/design-patterns-catalogue.md`.
-- Load test: `tests/load/payments.k6.js` and `docs/performance-test.md`.
-- Regenerate the OpenAPI file from the running stack: `bash scripts/export-openapi.sh`.
-- Known gaps: `docs/known-gaps.md`.
-##Demo Video Link
--https://drive.google.com/drive/folders/1pzJ9_eCxsay1tvGc1X09FkahdSeaxrps?usp=sharing  
+- **Hard Cases Test Matrix:** `docs/hard-cases-test-matrix.md`
+- **TDD Evidence:** `docs/tdd-evidence.md`
+- **Design Patterns Catalogue:** `docs/design-patterns-catalogue.md`
+- **Load Test:** `tests/load/payments.k6.js`
+- **Performance Test Documentation:** `docs/performance-test.md`
+- **OpenAPI Export:** Regenerate the OpenAPI file from the running stack using `bash scripts/export-openapi.sh`.
+- **Known Gaps:** `docs/known-gaps.md`
+
+## Demo Video
+
+🎥 **Payment Core – Demo Video (8 Minutes)**
+
+[Watch the Payment Core Demo Video](https://drive.google.com/drive/folders/1pzJ9_eCxsay1tvGc1X09FkahdSeaxrps?usp=sharing)
