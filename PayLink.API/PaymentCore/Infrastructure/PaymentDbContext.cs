@@ -84,8 +84,7 @@ public sealed class PaymentRow
 
     public string Currency { get; set; } = "EGP";
 
-    public PayLink.API.PaymentCore.Domain.PaymentStatus Status
-        { get; set; }
+    public PayLink.API.PaymentCore.Domain.PaymentStatus Status { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

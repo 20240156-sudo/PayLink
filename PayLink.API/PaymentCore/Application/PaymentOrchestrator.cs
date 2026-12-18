@@ -47,7 +47,9 @@ public class PaymentOrchestrator
             CreatePaymentRequestValidator.Validate(request);
 
         if (validationError is not null)
+        {
             return Failure(validationError);
+        }
 
         if (request.BillerId == Guid.Empty ||
             request.ServiceId == Guid.Empty)
