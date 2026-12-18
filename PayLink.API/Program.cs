@@ -49,6 +49,7 @@ else
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
     builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
+    builder.Services.AddSingleton<IReconciliationReportStore, InMemoryReconciliationReportStore>();
 }
 
 builder.Services.AddScoped<IdempotencyService>();

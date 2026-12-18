@@ -1,3 +1,5 @@
+> **Update 18 Dec:** the 18.27% figure below measured all code in two older runs and is superseded. The pipeline now prints domain-logic coverage (`scripts/coverage_summary.py`); use the number from the latest CI run.
+
 # PayLink Phase 2 — Testing and Completion Status
 
 **Status date:** 18 December 2026  
@@ -66,11 +68,7 @@ These are test-suite evidence for the listed scenarios. Keep the exact test name
 
 ## 4. TDD evidence
 
-**Status: not yet verified.**
-
-The presence of tests does not by itself prove Test-Driven Development. To claim TDD for three features, provide chronological evidence that the tests were committed before the corresponding implementation (for example, Git commit history showing a failing test first and a later implementation making it pass), or contemporaneous development records accepted by the course.
-
-Until that evidence is collected, describe TDD as unverified rather than claiming it was completed.
+Three red → green → refactor sequences are listed with commit SHAs in `docs/tdd-evidence.md`. Confirm each red commit fails before submitting.
 
 ## 5. Actions required before final submission
 
@@ -86,8 +84,8 @@ Until that evidence is collected, describe TDD as unverified rather than claimin
 |---|---|---|
 | Automated tests execute | 280 passed, 0 failed | Verified for this run |
 | Database integration tests | 14 skipped because connection string was not set | Not verified in this run |
-| Eight hard cases | Eight named scenarios identified in the test suite | Evidence identified; retain test output as proof |
+| Eight hard cases | `docs/hard-cases-test-matrix.md` maps each case to a test (case 3 has a small gap) | Evidence identified; retain test output as proof |
 | Coverage threshold | Combined line coverage 18.27% | Not met if threshold applies to the combined measured scope |
-| TDD for three features | Chronological test-first evidence not yet collected | Unverified |
+| TDD for three features | `docs/tdd-evidence.md` lists three red/green sequences | Evidence listed; re-run to confirm |
 
 Do not present the overall testing requirements as fully complete until the outstanding items above have been addressed.

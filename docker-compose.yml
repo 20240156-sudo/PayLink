@@ -19,6 +19,12 @@ services:
       RabbitMQ__User: ${RABBITMQ_USER:-paylink}
       RabbitMQ__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       Messaging__Enabled: "true"
+      Notifications__RetryDelaySeconds: ${NOTIFICATIONS_RETRY_DELAY_SECONDS:-5}
+      Notifications__ProviderTimeoutSeconds: ${NOTIFICATIONS_PROVIDER_TIMEOUT_SECONDS:-15}
+      Notifications__Providers__SMS__Endpoint: ${NOTIFICATIONS_SMS_ENDPOINT:-}
+      Notifications__Providers__SMS__ApiKey: ${NOTIFICATIONS_SMS_API_KEY:-}
+      Notifications__Providers__Push__Endpoint: ${NOTIFICATIONS_PUSH_ENDPOINT:-}
+      Notifications__Providers__Push__ApiKey: ${NOTIFICATIONS_PUSH_API_KEY:-}
       Database__MigrateOnStartup: "true"
     depends_on:
       db:

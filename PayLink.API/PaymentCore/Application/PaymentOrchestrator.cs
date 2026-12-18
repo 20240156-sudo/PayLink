@@ -390,7 +390,7 @@ public class PaymentOrchestrator
     payment,
     result);
 
-        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Refunded)
+        if (payment.Status is PaymentStatus.Completed or PaymentStatus.Failed or PaymentStatus.Refunded)
         {
             var outcome = payment.Status == PaymentStatus.Completed
                 ? PaymentOutcome.Completed
