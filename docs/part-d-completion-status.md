@@ -31,9 +31,9 @@ This document summarizes the implementation and verification status of Part D (D
 - Synchronous and asynchronous reconciliation endpoints are implemented.
 - The asynchronous endpoint accepts a settlement CSV and returns HTTP 202 with a report identifier.
 - The consumer compares settlement records with payment records and stores a reconciliation report.
-- The current `EmptyPaymentRecordSource` is a placeholder and returns no payment records.
-- Reports are stored in memory and are lost when the application restarts.
-- Integration with the actual Payment module data source and persistent report storage remain pending.
+- With the database enabled, `EfPaymentRecordSource` reads real payment records and reports are persisted in the `reconciliation_report` table.
+- `EmptyPaymentRecordSource` and the in-memory report store are used only when the database is disabled (development/test mode).
+- Still to verify: a reconciliation run against real payments, end to end.
 
 ### Architecture and Documentation
 - Three Architecture Decision Records document the architecture style, communication strategy, and data ownership.
@@ -47,7 +47,7 @@ The following results were reported during the development workflow:
 - Docker Compose configuration validation succeeded.
 - Docker Compose services were built and started successfully.
 - API and RabbitMQ health checks were reported healthy.
-- `dotnet test PayLink.slnx` completed with 38 passed tests and 0 failed tests.
+- `dotnet test PayLink.slnx`: an early run recorded 38 passing tests; the final report records 306 passed / 0 failed. Re-run and use the latest number.
 - `dotnet format PayLink.slnx --verify-no-changes` completed successfully.
 - The asynchronous reconciliation endpoint accepted a request and returned a report.
 - The report lookup endpoint returned a report with an empty differences list for the submitted header-only CSV.
@@ -60,8 +60,8 @@ These results should be supplemented with the latest CI run and coverage artifac
 
 | Item | Current Status |
 |---|---|
-| Real Payment module integration for reconciliation | Pending |
-| Persistent reconciliation report storage | Pending |
+| Real Payment module integration for reconciliation | Implemented (`EfPaymentRecordSource`); end-to-end run still to verify |
+| Persistent reconciliation report storage | Implemented (`reconciliation_report` table) |
 | End-to-end verification of payment event publication from the actual payment flow | Requires final integration check |
 | Consumer idempotency and duplicate-message protection | Requires further implementation/verification |
 | GitHub Actions latest successful run and coverage artifact | Must be verified |

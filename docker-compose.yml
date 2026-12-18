@@ -25,6 +25,7 @@ services:
       Notifications__Providers__SMS__ApiKey: ${NOTIFICATIONS_SMS_API_KEY:-}
       Notifications__Providers__Push__Endpoint: ${NOTIFICATIONS_PUSH_ENDPOINT:-}
       Notifications__Providers__Push__ApiKey: ${NOTIFICATIONS_PUSH_API_KEY:-}
+      Admin__ApiKey: ${ADMIN_API_KEY:?Set ADMIN_API_KEY in .env}
       Database__MigrateOnStartup: "true"
     depends_on:
       db:

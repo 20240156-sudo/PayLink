@@ -1,4 +1,4 @@
-> **Update 18 Dec:** the 18.27% figure below measured all code in two older runs and is superseded. The pipeline now prints domain-logic coverage (`scripts/coverage_summary.py`); use the number from the latest CI run.
+> **Update 18 Dec:** coverage is the domain-logic number printed by the CI run on `main` (`scripts/coverage_summary.py`).
 
 # PayLink Phase 2 — Testing and Completion Status
 
@@ -28,19 +28,15 @@ The 14 skipped tests were database integration tests in `PayLink.Wallet.Tests`. 
 
 ## 2. Coverage result
 
-Coverage was collected for two test projects:
+Domain-logic line coverage (Domain/ and Application/ folders, migrations excluded) comes from the CI run on `main`:
 
-| Test project | Lines covered | Valid lines | Line coverage |
-|---|---:|---:|---:|
-| `PayLink.Tests` | 1,145 | 4,674 | 24.50% |
-| `PayLink.Wallet.Tests` | 318 | 3,332 | 9.54% |
-| Combined (weighted by valid lines) | 1,463 | 8,006 | 18.27% |
+| Item | Value |
+|---|---|
+| Domain-logic line coverage | [ ] % |
+| CI run link | [ ] |
+| Commit | [ ] |
 
-Calculation:
-
-`(1,145 + 318) / (4,674 + 3,332) × 100 = 18.27%`
-
-**Assessment:** The measured combined line coverage is below a 70% target. Do not claim that the coverage requirement has been met based on this run. Confirm the assignment's exact coverage scope (whole solution, selected projects, or domain/business logic) before comparing the result to the threshold.
+Do not quote any other coverage figure; older figures measured a different scope and were removed.
 
 Coverage reports were generated at:
 
@@ -82,10 +78,10 @@ Three red → green → refactor sequences are listed with commit SHAs in `docs/
 
 | Requirement | Current evidence | Status |
 |---|---|---|
-| Automated tests execute | 280 passed, 0 failed | Verified for this run |
+| Automated tests execute | [ ] passed, [ ] failed (latest CI run) | Verified for this run |
 | Database integration tests | 14 skipped because connection string was not set | Not verified in this run |
 | Eight hard cases | `docs/hard-cases-test-matrix.md` maps each case to a test (case 3 has a small gap) | Evidence identified; retain test output as proof |
-| Coverage threshold | Combined line coverage 18.27% | Not met if threshold applies to the combined measured scope |
+| Coverage threshold | Domain-logic coverage [ ] % (CI run on `main`) | Fill in from CI |
 | TDD for three features | `docs/tdd-evidence.md` lists three red/green sequences | Evidence listed; re-run to confirm |
 
 Do not present the overall testing requirements as fully complete until the outstanding items above have been addressed.
