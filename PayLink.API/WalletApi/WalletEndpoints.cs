@@ -76,6 +76,8 @@ public static class WalletEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status404NotFound);
 
+        app.MapCatalogAdminEndpoints();
+
         return app;
     }
 
