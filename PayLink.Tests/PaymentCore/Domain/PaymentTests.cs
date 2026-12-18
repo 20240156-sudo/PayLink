@@ -62,6 +62,7 @@ public class PaymentTests
     [InlineData(PaymentStatus.FundsHeld)]
     [InlineData(PaymentStatus.Rejected)]
     [InlineData(PaymentStatus.Unknown)]
+ 
     public void Initiated_Should_Allow_Valid_Transitions(
         PaymentStatus targetStatus)
     {
@@ -77,6 +78,7 @@ public class PaymentTests
     [InlineData(PaymentStatus.Completed)]
     [InlineData(PaymentStatus.Failed)]
     [InlineData(PaymentStatus.Refunded)]
+  
     public void Initiated_Should_Reject_Invalid_Transitions(
         PaymentStatus targetStatus)
     {
