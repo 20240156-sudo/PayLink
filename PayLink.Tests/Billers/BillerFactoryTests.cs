@@ -73,7 +73,7 @@ public class BillerFactoryTests
         var factory = new BillerAdapterFactory(new IBillerAdapter[]
         {
             new ElectroCoAdapter(new HttpClient(electroHandler)
-                { BaseAddress = new Uri("http://electroco.test/") }, TimeSpan.FromSeconds(5)),
+                { BaseAddress = new Uri("http://electroco.test/") }, TimeSpan.FromSeconds(5), "test-secret"),
             new AquaCoAdapter(new HttpClient(aquaHandler)
                 { BaseAddress = new Uri("http://aquaco.test/") }, TimeSpan.FromSeconds(5)),
             new TopUpNetAdapter(new HttpClient(topupHandler)
