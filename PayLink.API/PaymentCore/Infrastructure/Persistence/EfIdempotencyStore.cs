@@ -9,8 +9,11 @@ public sealed class EfIdempotencyStore(PaymentCoreDbContext db) : IIdempotencySt
     {
         db.IdempotencyRecords.Add(new IdempotencyRow
         {
-            Key = key, RequestHash = requestHash, CreatedAt = DateTime.UtcNow,
-            IsCompleted = false, PaymentId = Guid.Empty
+            Key = key,
+            RequestHash = requestHash,
+            CreatedAt = DateTime.UtcNow,
+            IsCompleted = false,
+            PaymentId = Guid.Empty
         });
         try
         {
@@ -68,8 +71,12 @@ public sealed class EfIdempotencyStore(PaymentCoreDbContext db) : IIdempotencySt
 
     private static IdempotencyRecord ToRecord(IdempotencyRow row) => new()
     {
-        Key = row.Key, RequestHash = row.RequestHash, PaymentId = row.PaymentId,
-        ResponseStatusCode = row.ResponseStatusCode, ResponseBody = row.ResponseBody,
-        IsCompleted = row.IsCompleted, CreatedAt = row.CreatedAt
+        Key = row.Key,
+        RequestHash = row.RequestHash,
+        PaymentId = row.PaymentId,
+        ResponseStatusCode = row.ResponseStatusCode,
+        ResponseBody = row.ResponseBody,
+        IsCompleted = row.IsCompleted,
+        CreatedAt = row.CreatedAt
     };
 }

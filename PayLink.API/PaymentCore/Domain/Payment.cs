@@ -103,9 +103,15 @@ public class Payment
         if (string.IsNullOrWhiteSpace(currency)) throw new ArgumentException("Currency is required.");
         var payment = new Payment(amount, currency)
         {
-            Id = id, CustomerId = customerId, ServiceId = serviceId, BillerCode = billerCode,
-            FeeAmount = feeAmount, TotalAmount = totalAmount, BillerReference = billerReference,
-            CreatedAt = createdAt, _state = CreateState(status)
+            Id = id,
+            CustomerId = customerId,
+            ServiceId = serviceId,
+            BillerCode = billerCode,
+            FeeAmount = feeAmount,
+            TotalAmount = totalAmount,
+            BillerReference = billerReference,
+            CreatedAt = createdAt,
+            _state = CreateState(status)
         };
         return payment;
     }
