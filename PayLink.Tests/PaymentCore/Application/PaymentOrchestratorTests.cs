@@ -151,7 +151,7 @@ public class PaymentOrchestratorTests
 
     // 6. Biller refuses but wallet release fails.
     [Fact]
-    public async Task BillerRefused_ReleaseFailed_ShouldRemainFailed()
+    public async Task BillerRefused_ReleaseFailed_ShouldBecomeUnknown()
     {
         var wallet = new FakeWallet
         {
@@ -170,7 +170,7 @@ public class PaymentOrchestratorTests
             ValidRequest(), "release-failed-key");
 
         Assert.False(result.Succeeded);
-        Assert.Equal(PaymentStatus.Failed, result.Payment!.Status);
+        Assert.Equal(PaymentStatus.Unknown, result.Payment!.Status);
         Assert.True(wallet.ReleaseCalled);
     }
 
@@ -306,11 +306,14 @@ public class PaymentOrchestratorTests
         Assert.Equal("INVALID_FEE_CALCULATION", result.Error!.Code);
         Assert.False(wallet.HoldCalled);
     }
+
     // 13. Biller payment request preserves all supplied values.
     [Fact]
     public void BillerPaymentRequest_ShouldPreserveAllProperties()
     {
         var paymentId = Guid.NewGuid();
+        var serviceId = Guid.NewGuid();
+
         var parameters = new Dictionary<string, string>
         {
             ["SubscriberId"] = "SUB-123",
@@ -319,12 +322,14 @@ public class PaymentOrchestratorTests
 
         var request = new BillerPaymentRequest(
             paymentId,
+            serviceId,
             "ELECTROCO",
             350.75m,
             "EGP",
             parameters);
 
         Assert.Equal(paymentId, request.PaymentId);
+        Assert.Equal(serviceId, request.ServiceId);
         Assert.Equal("ELECTROCO", request.BillerCode);
         Assert.Equal(350.75m, request.Amount);
         Assert.Equal("EGP", request.Currency);
@@ -338,16 +343,18 @@ public class PaymentOrchestratorTests
     public void BillerPaymentRequest_WithSameValues_ShouldBeEqual()
     {
         var paymentId = Guid.NewGuid();
+        var serviceId = Guid.NewGuid();
+
         var parameters = new Dictionary<string, string>
         {
             ["SubscriberId"] = "SUB-123"
         };
 
         var first = new BillerPaymentRequest(
-            paymentId, "ELECTROCO", 350m, "EGP", parameters);
+            paymentId, serviceId, "ELECTROCO", 350m, "EGP", parameters);
 
         var second = new BillerPaymentRequest(
-            paymentId, "ELECTROCO", 350m, "EGP", parameters);
+            paymentId, serviceId, "ELECTROCO", 350m, "EGP", parameters);
 
         Assert.Equal(first, second);
     }

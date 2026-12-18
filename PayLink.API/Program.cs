@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using PayLink.API.Billers;
 using PayLink.API.Messaging;
@@ -6,6 +7,7 @@ using PayLink.API.PaymentCore.Application;
 using PayLink.API.PaymentCore.Application.Abstractions;
 using PayLink.API.PaymentCore.Application.Idempotency;
 using PayLink.API.PaymentCore.Infrastructure;
+using PayLink.API.PaymentCore.Infrastructure.Persistence;
 using PayLink.API.Reconciliation;
 using PayLink.API.WalletApi;
 using PayLink.Wallet.Infrastructure;
@@ -20,69 +22,66 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 
-// Part A: Payment Core PostgreSQL persistence.
-var connectionString =
-    builder.Configuration.GetConnectionString("Default") ?? "";
+// Part A: Payment Core persistence.
+var paymentConnection =
+    builder.Configuration.GetConnectionString("Default");
 
-builder.Services.AddDbContext<PaymentDbContext>(options =>
+if (!string.IsNullOrWhiteSpace(paymentConnection))
 {
-    if (string.IsNullOrWhiteSpace(connectionString))
-    {
-        throw new InvalidOperationException(
-            "ConnectionStrings:Default is required.");
-    }
+    builder.Services.AddDbContext<PaymentCoreDbContext>(options =>
+        options.UseNpgsql(
+            paymentConnection,
+            npgsql => npgsql.MigrationsHistoryTable(
+                "__ef_migrations_payment_core")));
 
-    options.UseNpgsql(
-        connectionString,
-        npgsql => npgsql.MigrationsHistoryTable(
-            "__ef_migrations_payment"));
-});
+    builder.Services.AddScoped<IPaymentRepository, EfPaymentRepository>();
+    builder.Services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
+    builder.Services.AddScoped<IPaymentRecordSource, EfPaymentRecordSource>();
+}
+else
+{
+    // Supports hosts that do not have PostgreSQL configured.
+    builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
+    builder.Services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
+    builder.Services.AddSingleton<IPaymentRecordSource, EmptyPaymentRecordSource>();
+}
 
-builder.Services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
 builder.Services.AddScoped<IdempotencyService>();
-builder.Services.AddScoped<IPaymentRepository, EfPaymentRepository>();
 
-// Part A + C: Callback lookup and outcome sink (registered before AddBillers so TryAddSingleton keeps real implementations).
-builder.Services.AddSingleton<IPaymentLookup, RepositoryPaymentLookup>();
-builder.Services.AddSingleton<IBillerOutcomeSink, PaymentBillerOutcomeSink>();
+// Part A + C: Register real callback implementations before AddBillers.
+// Scoped lifetime avoids capturing scoped dependencies in singletons.
+builder.Services.AddScoped<IPaymentLookup, RepositoryPaymentLookup>();
+builder.Services.AddScoped<IBillerOutcomeSink, PaymentBillerOutcomeSink>();
 
 // Part C: Billers.
 builder.Services.AddBillers(builder.Configuration);
 
-// Part B: Wallet module (accounts, wallet, fees, fraud, catalog) and its endpoints.
+// Part B: Wallet module.
 builder.Services.AddWalletApi(builder.Configuration);
 
-// Part A + B: Wallet integration.
-builder.Services.AddScoped<WalletPaymentCoreBridge>();
+// Part A + B + C: Payment Core integration adapters.
+builder.Services.AddScoped<IPaymentFraudChecker, PaymentCoreFraudAdapter>();
 
 builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IPaymentFraudChecker>(
-    sp => sp.GetRequiredService<WalletPaymentCoreBridge>());
+    PayLink.API.PaymentCore.Application.Abstractions.IPaymentFeeCalculator,
+    PaymentCoreFeeAdapter>();
 
 builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IPaymentFeeCalculator>(
-    sp => sp.GetRequiredService<WalletPaymentCoreBridge>());
+    PayLink.API.PaymentCore.Application.Abstractions.IWalletPaymentGateway,
+    PaymentCoreWalletAdapter>();
 
-builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IWalletPaymentGateway>(
-    sp => sp.GetRequiredService<WalletPaymentCoreBridge>());
+builder.Services.AddScoped<IBillerGateway, PaymentCoreBillerAdapter>();
 
-// Part A + C: Biller integration.
-builder.Services.AddScoped<
-    PayLink.API.PaymentCore.Application.Abstractions.IBillerGateway,
-    BillerGateway>();
-
-// Payment Core.
+// Payment Core orchestration.
 builder.Services.AddScoped<PaymentOrchestrator>();
 
 // Part D: Notifications, messaging and reconciliation.
 builder.Services.AddNotifications(builder.Configuration);
 builder.Services.AddMessaging(builder.Configuration);
-builder.Services.AddSingleton<IPaymentRecordSource, EfPaymentRecordSource>();
 
 var app = builder.Build();
 
-// Part D: a fresh deployment needs the wallet and payment tables before serving requests.
+// Database migrations.
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
@@ -92,10 +91,14 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 
     await walletDb.Database.MigrateAsync();
 
-    var paymentDb =
-        scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+    if (!string.IsNullOrWhiteSpace(
+        app.Configuration.GetConnectionString("Default")))
+    {
+        var paymentDb =
+            scope.ServiceProvider.GetRequiredService<PaymentCoreDbContext>();
 
-    await paymentDb.Database.MigrateAsync();
+        await paymentDb.Database.MigrateAsync();
+    }
 }
 
 // OpenAPI.
@@ -104,7 +107,7 @@ app.MapOpenApi();
 // Part C: Biller endpoints.
 app.MapBillerEndpoints();
 
-// Part B: auth, wallet and catalog endpoints.
+// Part B: Wallet endpoints.
 app.MapWalletEndpoints();
 
 // Health check.

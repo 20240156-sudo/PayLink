@@ -65,6 +65,7 @@ internal sealed class UnknownState : IPaymentState
         {
             PaymentStatus.Completed => new CompletedState(),
             PaymentStatus.Failed => new FailedState(),
+            PaymentStatus.Refunded => new RefundedState(),
             _ => throw InvalidTransition(newStatus)
         };
 
@@ -80,6 +81,7 @@ internal sealed class FailedState : IPaymentState
         newStatus switch
         {
             PaymentStatus.Refunded => new RefundedState(),
+            PaymentStatus.Unknown => new UnknownState(),
             _ => throw InvalidTransition(newStatus)
         };
 

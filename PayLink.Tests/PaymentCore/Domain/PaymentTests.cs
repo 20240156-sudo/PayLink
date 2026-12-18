@@ -153,18 +153,19 @@ public class PaymentTests
     }
 
     [Fact]
-    public void Unknown_Should_Not_Allow_Refund_Directly()
+
+
+    public void Unknown_Should_Allow_Refunded_When_Release_Is_Confirmed()
     {
         var payment = new Payment(200m, "EGP");
 
         payment.TransitionTo(PaymentStatus.FundsHeld);
         payment.TransitionTo(PaymentStatus.SentToBiller);
         payment.TransitionTo(PaymentStatus.Unknown);
+        payment.TransitionTo(PaymentStatus.Refunded);
 
-        Assert.Throws<InvalidOperationException>(
-            () => payment.TransitionTo(PaymentStatus.Refunded));
+        Assert.Equal(PaymentStatus.Refunded, payment.Status);
     }
-
     [Fact]
     public void Failed_Should_Allow_Refunded()
     {

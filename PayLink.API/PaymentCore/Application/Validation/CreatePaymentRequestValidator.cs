@@ -17,6 +17,9 @@ public static class CreatePaymentRequestValidator
         if (string.IsNullOrWhiteSpace(request.BillerCode))
             return new("INVALID_BILLER", "Biller code is required.");
 
+        if (request.ServiceId == Guid.Empty)
+            return new("INVALID_SERVICE", "Service ID is required.");
+
         if (request.Amount <= 0)
             return new("INVALID_AMOUNT", "Amount must be greater than zero.");
 

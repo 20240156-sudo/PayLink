@@ -22,7 +22,8 @@ Creates and processes a new payment.
 ```json
 {
   "customerId": "00000000-0000-0000-0000-000000000001",
-  "billerCode": "ELECTRICITY",
+  "serviceId": "00000000-0000-0000-0000-000000000010",
+  "billerCode": "ELECTROCO",
   "amount": 150.00,
   "currency": "EGP",
   "billerParameters": {
@@ -30,6 +31,8 @@ Creates and processes a new payment.
   }
 }
 ```
+
+`serviceId` is required and must identify an active catalog service. `billerCode` must match the biller that owns that service. The amount must be within the service's configured minimum and maximum.
 
 ### Responses
 
@@ -46,6 +49,7 @@ Creates and processes a new payment.
 - Same key + same request: returns the original result.
 - Same key + different request: returns 409 Conflict.
 - Same key while processing: returns 409 Conflict.
+- Idempotency records are persisted in PostgreSQL and survive application restarts.
 - Unknown payment outcomes must not trigger automatic fund release.
 
 ---

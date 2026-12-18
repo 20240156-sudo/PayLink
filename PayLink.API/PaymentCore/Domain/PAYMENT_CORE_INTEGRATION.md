@@ -3,39 +3,39 @@
 ## Person B - Wallet, Fraud and Fees
 
 ### Fraud
-- [ ] Implement IPaymentFraudChecker.
-- [ ] Return FraudCheckResult.
-- [ ] Provide a rejection reason when applicable.
+- [x] Implement IPaymentFraudChecker adapter over Wallet FraudService.
+- [x] Return FraudCheckResult.
+- [x] Provide a rejection reason when applicable.
 
 ### Fees
-- [ ] Implement IPaymentFeeCalculator.
-- [ ] Return FeeCalculationResult.
-- [ ] Ensure TotalAmount = Amount + FeeAmount.
+- [x] Implement service-aware IPaymentFeeCalculator adapter over Wallet fee engine.
+- [x] Return FeeCalculationResult.
+- [x] Ensure TotalAmount = Amount + FeeAmount.
 
 ### Wallet
-- [ ] Implement IWalletPaymentGateway.
-- [ ] Implement HoldFundsAsync.
-- [ ] Implement ReleaseFundsAsync.
-- [ ] Implement SettleFundsAsync.
-- [ ] Ensure operations are idempotent.
-- [ ] Return confirmed operation results.
+- [x] Implement IWalletPaymentGateway adapter over EF wallet gateway.
+- [x] Implement HoldFundsAsync.
+- [x] Implement ReleaseFundsAsync.
+- [x] Implement SettleFundsAsync.
+- [x] Use payment ID as the wallet operation ID; Wallet ledger enforces unique operations.
+- [x] Map wallet operation outcomes to confirmed Payment Core results.
 
 ### Persistence
-- [ ] Agree on Payment persistence schema.
-- [ ] Implement IPaymentRepository.
-- [ ] Implement persistent Idempotency Store.
-- [ ] Enforce unique Idempotency-Key.
-- [ ] Ensure atomic acquisition.
+- [x] Define Payment Core-owned PostgreSQL tables and a separate migration history (ADR-003).
+- [x] Implement EF Core IPaymentRepository.
+- [x] Implement EF Core persistent Idempotency Store.
+- [x] Enforce unique Idempotency-Key with the database primary key.
+- [x] Use atomic unique-key insert for acquisition.
 
 ## Person C - Biller Integration
 
-- [ ] Implement IBillerGateway.
-- [ ] Support Completed response.
-- [ ] Support Refused response.
-- [ ] Support Pending response.
-- [ ] Map timeout to an uncertain outcome.
-- [ ] Preserve PaymentId in biller requests.
-- [ ] Keep biller-specific protocols outside Payment Core.
+- [x] Implement IBillerGateway adapter over BillerAdapterFactory.
+- [x] Map confirmed biller response to Completed.
+- [x] Map refused biller response to Refused.
+- [x] Map accepted/pending biller response to Pending.
+- [x] Map timeout to an uncertain outcome.
+- [x] Preserve PaymentId in biller requests.
+- [x] Keep biller-specific protocols behind IBillerAdapter.
 
 ## Person A - Payment Core
 
@@ -45,7 +45,8 @@
 - [x] Payment repository abstraction.
 - [x] Create Payment endpoint.
 - [x] Get Payment Status endpoint.
-- [ ] Final integration with B and C.
+- [x] Add DI registrations and adapters for Wallet and Biller modules.
+- [ ] Run full integration tests against PostgreSQL and MockBillers.
 - [ ] Final automated tests.
 - [ ] Minimum 70% module coverage.
 - [ ] Pay-a-Bill demo.
