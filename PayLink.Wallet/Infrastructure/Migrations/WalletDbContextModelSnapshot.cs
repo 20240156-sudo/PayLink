@@ -437,6 +437,113 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PayLink.Wallet.Infrastructure.CommissionAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OperationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId");
+
+                    b.ToTable("commission_adjustment", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Wallet.Infrastructure.RefundRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OperationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentReference");
+
+                    b.HasIndex("WalletId");
+
+                    b.ToTable("refund", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Wallet.Infrastructure.SystemConfigEntry", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("system_config", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Key = "commission.rate",
+                            UpdatedAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Value = "0.40"
+                        });
+                });
+
             modelBuilder.Entity("PayLink.Wallet.Domain.LedgerEntry", b =>
                 {
                     b.HasOne("PayLink.Wallet.Domain.WalletAccount", null)
@@ -463,6 +570,24 @@ namespace PayLink.Wallet.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("BillerId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Wallet.Infrastructure.CommissionAdjustment", b =>
+                {
+                    b.HasOne("PayLink.Wallet.Domain.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Wallet.Infrastructure.RefundRecord", b =>
+                {
+                    b.HasOne("PayLink.Wallet.Domain.WalletAccount", null)
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

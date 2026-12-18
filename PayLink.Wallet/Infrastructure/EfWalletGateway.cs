@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using PayLink.Wallet.Contracts;
 using PayLink.Wallet.Domain;
@@ -6,7 +7,7 @@ namespace PayLink.Wallet.Infrastructure;
 
 public class WalletOptions
 {
-    public decimal CommissionRate { get; set; } = 0.40m;   // agent gets 40% of the fee
+    public decimal CommissionRate { get; set; } = 0.40m;   // fallback when system_config has no valid rate
 }
 
 public class EfWalletGateway : IWalletPaymentGateway
@@ -50,6 +51,7 @@ public class EfWalletGateway : IWalletPaymentGateway
         return new HoldResult(HoldStatus.Held);
     }
 
+    // The held money goes back to the available balance, and one refund row records it (same transaction).
     public async Task<ReleaseResult> ReleaseHoldAsync(ReleaseRequest request)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
@@ -60,6 +62,23 @@ public class EfWalletGateway : IWalletPaymentGateway
 
         if (wallet.Release(request.OperationId, request.PaymentReference))
         {
+            var amount = wallet.Entries
+                .Where(e => e.EntryType == LedgerEntryType.HoldRelease && e.OperationId == request.OperationId)
+                .Select(e => e.Amount)
+                .DefaultIfEmpty(0m)
+                .Max();
+
+            _db.Refunds.Add(new RefundRecord
+            {
+                Id = Guid.NewGuid(),
+                WalletId = wallet.Id,
+                PaymentReference = request.PaymentReference,
+                OperationId = request.OperationId,
+                Amount = amount,
+                Reason = Truncate(request.Reason, 200),
+                CreatedAtUtc = DateTime.UtcNow
+            });
+
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return new ReleaseResult(ReleaseStatus.Released, true);
@@ -101,6 +120,7 @@ public class EfWalletGateway : IWalletPaymentGateway
     }
 
     // The agent receives the commission; the platform pays it out of its fee income (same transaction).
+    // The rate comes from system_config (editable without redeploying), with the options value as fallback.
     public async Task<CommissionResult> CreditCommissionAsync(CommissionRequest request)
     {
         var agentWalletId = await _db.Wallets
@@ -122,7 +142,9 @@ public class EfWalletGateway : IWalletPaymentGateway
         if (existing is not null)
             return new CommissionResult(CommissionStatus.AlreadyCredited, existing.Amount);
 
-        var amount = wallet.CreditCommission(request.FeeAmount, _options.CommissionRate,
+        var rate = await GetCommissionRateAsync();
+
+        var amount = wallet.CreditCommission(request.FeeAmount, rate,
             request.OperationId, request.PaymentReference);
         if (amount == 0m)
             return new CommissionResult(CommissionStatus.NoCommission, 0m);
@@ -130,10 +152,38 @@ public class EfWalletGateway : IWalletPaymentGateway
         var platform = await LoadPlatformWalletAsync();
         platform.PayOutCommission(amount, request.OperationId, request.PaymentReference);
 
+        _db.CommissionAdjustments.Add(new CommissionAdjustment
+        {
+            Id = Guid.NewGuid(),
+            AgentId = request.AgentId,
+            PaymentReference = request.PaymentReference,
+            OperationId = request.OperationId,
+            Type = CommissionAdjustmentType.Credit,
+            Amount = amount,
+            Rate = rate,
+            CreatedAtUtc = DateTime.UtcNow
+        });
+
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         return new CommissionResult(CommissionStatus.Credited, amount);
     }
+
+    private async Task<decimal> GetCommissionRateAsync()
+    {
+        var value = await _db.SystemConfig
+            .Where(c => c.Key == ConfigKeys.CommissionRate)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync();
+
+        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var rate)
+               && rate >= 0m && rate <= 1m
+            ? rate
+            : _options.CommissionRate;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+        => string.IsNullOrEmpty(value) ? "" : value.Length <= maxLength ? value : value[..maxLength];
 
     private async Task<WalletAccount> LoadPlatformWalletAsync()
         => await LoadLockedAsync(PlatformWallet.Id)
